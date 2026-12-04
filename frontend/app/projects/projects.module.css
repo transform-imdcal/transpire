@@ -159,7 +159,7 @@
 }
 
 .tableWrap th {
-  padding: .7rem 1rem;
+  padding: .55rem .8rem;
   background: var(--panel);
   color: var(--muted);
   font-size: var(--tp-text-xs);
@@ -170,7 +170,7 @@
 
 .tableWrap td {
   border-top: 1px solid var(--line);
-  padding: .9rem 1rem;
+  padding: .6rem .8rem;
   vertical-align: middle;
 }
 

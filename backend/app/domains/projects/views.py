@@ -57,16 +57,16 @@ async def get_project_team_candidates(
 
 @router.get("", response_model=list[ProjectPortfolioEntry])
 async def get_projects(
-    _: AuthenticatedIdentity, tenant: TenantDependency, session: SessionDependency
+    identity: AuthenticatedIdentity, tenant: TenantDependency, session: SessionDependency
 ) -> list[ProjectPortfolioEntry]:
-    return await list_projects(tenant.tenant_id, session)
+    return await list_projects(tenant.tenant_id, identity.user.id, identity.roles, session)
 
 
 @router.get("/charters", response_model=list[CharterListEntry])
 async def get_charters(
     identity: AuthenticatedIdentity, tenant: TenantDependency, session: SessionDependency
 ) -> list[CharterListEntry]:
-    return await list_charters(tenant.tenant_id, identity.user.id, session)
+    return await list_charters(tenant.tenant_id, identity.user.id, identity.roles, session)
 
 
 @router.get("/{project_id}/charter", response_model=CharterWorkspaceRecord)
@@ -77,7 +77,9 @@ async def get_project_charter(
     session: SessionDependency,
 ) -> CharterWorkspaceRecord:
     try:
-        return await get_charter_workspace(tenant.tenant_id, identity.user.id, project_id, session)
+        return await get_charter_workspace(
+            tenant.tenant_id, identity.user.id, identity.roles, project_id, session
+        )
     except IdeaNotFoundError as error:
         raise HTTPException(status_code=404, detail="Project not found.") from error
 

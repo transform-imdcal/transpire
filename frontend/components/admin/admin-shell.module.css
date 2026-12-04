@@ -1,9 +1,10 @@
 .app {
   min-height: 100svh; background: var(--paper); color: var(--ink); font-size: var(--tp-text-md);
 }
-.main { width: 100%; min-width: 0; max-width: 84rem; margin: 0 auto; padding: clamp(1.5rem, 3vw, 2.5rem) clamp(1.25rem, 3.5vw, 3rem) 5rem; }
+@media (min-width: 64rem) { .app { padding-left: var(--nav-w); transition: padding-left 180ms ease; } }
+.main { width: 100%; min-width: 0; max-width: 84rem; margin: 0 auto; padding: clamp(.8rem, 1.5vw, 1.1rem) clamp(.9rem, 2vw, 1.5rem) 2.5rem; }
 /* Focused header: what this page is for and its own actions, nothing global. */
-.pageHeader { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem 2rem; margin-bottom: 1.75rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
+.pageHeader { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem 2rem; margin-bottom: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
 .pageHeader > div:first-child { min-width: 0; max-width: 46rem; }
 .pageHeader > div:first-child > p { margin: 0 0 .4rem; color: var(--blue-deep); font-size: var(--tp-text-xs); font-weight: 700; }
 .pageHeader > div:first-child > h1 { margin: 0; font-size: clamp(1.6rem, 2.6vw, 2.1rem); letter-spacing: -.035em; line-height: 1.1; text-wrap: balance; }
@@ -13,16 +14,31 @@
 .breadcrumb li:last-child { color: var(--blue-deep); }
 /* Administration reads as a separate, denser console. */
 .app[data-area="admin"] .main { max-width: 76rem; }
-.app[data-area="workspace"] .main { max-width: 76rem; }
-.app[data-area="workspace"] .pageHeader { align-items: center; margin-bottom: 2rem; padding-bottom: 0; border-bottom: 0; }
-.app[data-area="workspace"] .pageHeader > div:first-child > h1 { font-size: clamp(1.85rem, 3vw, 2.4rem); }
-.app[data-area="workspace"] .pageHeader > div:first-child > span { font-size: var(--tp-text-md); }
+.app[data-area="workspace"] .main { max-width: 80rem; }
+.app[data-area="workspace"] .pageHeader { align-items: center; gap: .6rem 1.5rem; margin-bottom: .8rem; padding-bottom: 0; border-bottom: 0; }
+.app[data-area="workspace"] .pageHeader > div:first-child > h1 { font-size: clamp(1.5rem, 2.4vw, 1.95rem); }
+.app[data-area="workspace"] .pageHeader > div:first-child > span { margin-top: .35rem; font-size: var(--tp-text-sm); }
 .app[data-area="admin"] .pageHeader { margin-bottom: 1.25rem; padding-bottom: 1rem; }
 .app[data-area="admin"] .pageHeader > div:first-child > h1 { font-size: clamp(1.45rem, 2vw, 1.75rem); letter-spacing: -.025em; }
 .app[data-area="admin"] .pageHeader > div:first-child > span { font-size: var(--tp-text-sm); }
 .pageActions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 
-@media (min-width: 64rem) {
-  .app { display: grid; align-items: start; grid-template-columns: auto minmax(0, 1fr); }
-}
 
+
+/* Title bar: a white band across the full width under the top bar, so the page's name reads as
+   chrome and never as part of the content below it (the SaaS convention). */
+.pageHeader, .app[data-area="workspace"] .pageHeader, .app[data-area="admin"] .pageHeader {
+  /* Sticks under the top bar, so the page name and its actions stay in view on long pages. */
+  position: sticky; z-index: 30; top: var(--topbar-h); align-items: center; gap: .75rem 1.5rem;
+  margin: calc(-1 * clamp(.8rem, 1.5vw, 1.1rem)) 0 1rem; border-bottom: 0; padding: .75rem 0 .8rem;
+  background: var(--tp-surface); box-shadow: 0 0 0 100vmax var(--tp-surface), 0 1px 0 100vmax var(--line); clip-path: inset(0 -100vmax -1px);
+}
+.pageHeader > div:first-child > h1, .app[data-area="workspace"] .pageHeader > div:first-child > h1, .app[data-area="admin"] .pageHeader > div:first-child > h1 { font-size: clamp(1.3rem, 1.8vw, 1.55rem); letter-spacing: -.025em; }
+.pageHeader > div:first-child > span { margin-top: .3rem; font-size: var(--tp-text-sm); }
+.breadcrumb ol { margin-bottom: .3rem; }
+.breadcrumb a { color: var(--muted); text-decoration: none; }
+.breadcrumb a:hover { color: var(--blue-deep); text-decoration: underline; text-underline-offset: 3px; }
+.breadcrumb li:last-child { overflow: hidden; max-width: 40ch; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Room for the light/dark switch pinned in the top-right corner. */
+@media (min-width: 64rem) { .pageHeader, .app[data-area="workspace"] .pageHeader, .app[data-area="admin"] .pageHeader { padding-right: 4.75rem; } }

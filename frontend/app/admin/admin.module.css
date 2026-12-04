@@ -33,8 +33,8 @@
 /* Directory tables */
 .tableWrap { overflow-x: auto; }
 .table { width: 100%; min-width: 46rem; border-collapse: collapse; font-size: var(--tp-text-sm); }
-.table th { padding: .7rem 1rem; background: var(--panel); color: var(--muted); font-size: var(--tp-text-xs); font-weight: 800; text-align: left; white-space: nowrap; }
-.table td { border-top: 1px solid var(--line); padding: .85rem 1rem; vertical-align: middle; }
+.table th { padding: .55rem .8rem; background: var(--panel); color: var(--muted); font-size: var(--tp-text-xs); font-weight: 800; text-align: left; white-space: nowrap; }
+.table td { border-top: 1px solid var(--line); padding: .6rem .8rem; vertical-align: middle; }
 .table > tbody > tr:not(.accordionRow):hover > td { background: var(--paper); }
 .person { display: flex; min-width: 0; align-items: center; gap: .7rem; }
 .person > span:last-child { display: grid; min-width: 0; gap: .1rem; }

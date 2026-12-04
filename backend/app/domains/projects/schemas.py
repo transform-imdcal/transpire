@@ -66,6 +66,7 @@ class ProjectMilestoneRecord(BaseModel):
     outcome: str
     owner_name: str
     owner_user_id: uuid.UUID | None
+    owner_user_ids: list[uuid.UUID] = Field(default_factory=list)
     planned_start: date | None
     planned_end: date | None
     actual_start: date | None
@@ -79,7 +80,6 @@ class ProjectMilestoneRecord(BaseModel):
     actions: list[ProjectActionRecord]
     baseline_planned_end: date | None = None
     baseline_weight: Decimal | None = None
-    benefits_start: bool = False
     # Days the current due date sits after (+) or before (-) the charter baseline.
     variance_days: int | None = None
 
@@ -142,6 +142,7 @@ class MilestonePatchCommand(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     outcome: str | None = Field(default=None, max_length=2000)
     owner_user_id: uuid.UUID | None = None
+    owner_user_ids: list[uuid.UUID] | None = Field(default=None, max_length=10)
     planned_start: date | None = None
     planned_end: date | None = None
     actual_start: date | None = None
@@ -151,7 +152,6 @@ class MilestonePatchCommand(BaseModel):
     status: MilestoneStatus | None = None
     completion_criteria: str | None = Field(default=None, max_length=2000)
     evidence: str | None = Field(default=None, max_length=4000)
-    benefits_start: bool | None = None
     # Required when the change moves the charter baseline (due date, weight, or title).
     reason: str = Field(default="", max_length=500)
 
@@ -159,6 +159,7 @@ class MilestonePatchCommand(BaseModel):
 class MilestoneCreateCommand(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     owner_user_id: uuid.UUID | None = None
+    owner_user_ids: list[uuid.UUID] = Field(default_factory=list, max_length=10)
     planned_end: date | None = None
     weight: Decimal = Field(default=Decimal(0), ge=0, le=100)
     reason: str = Field(default="", max_length=500)
@@ -242,12 +243,12 @@ class ProjectBenefitPeriodRecord(BaseModel):
 class BenefitTrackingRecord(BaseModel):
     """Where benefit tracking stands for a project."""
 
-    # waiting: the benefits-start milestone isn't complete; open: months are being recorded;
-    # unplanned: no milestone marks when benefits start yet.
-    state: Literal["waiting", "open", "unplanned"]
-    milestone_title: str | None = None
-    milestone_due: date | None = None
-    milestone_status: str | None = None
+    # waiting: some milestones are still open; open: the project is implemented and months are
+    # being recorded. Tracking opens when the last milestone completes.
+    state: Literal["waiting", "open"]
+    milestones_complete: int = 0
+    milestones_total: int = 0
+    last_due: date | None = None
     annual_target: Decimal  # ₹ lakhs a year, from the approved idea
     kpi_only: bool
     kpi_name: str = ""

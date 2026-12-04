@@ -19,7 +19,7 @@ export const submitIdeaTourSteps: TourStep[] = [
   {
     target: "submit-context",
     title: "Where it happens",
-    body: <p>Your name and workspace are attached for you. If sites and departments are set up, choose where the problem actually occurs so the right people review it.</p>,
+    body: <p>Choose the site and department where the problem happens, so the right people review it.</p>,
   },
   {
     target: "submit-type",

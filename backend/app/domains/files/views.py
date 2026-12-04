@@ -1,7 +1,9 @@
 import uuid
-from typing import Literal
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Path, Query, Request, status
 from fastapi.responses import FileResponse, RedirectResponse, Response
 
 from app.core.storage import StorageNotConfiguredError, content_disposition
@@ -10,6 +12,7 @@ from app.domains.files.controllers import (
     AttachmentBlockedError,
     AttachmentExpiredError,
     AttachmentNotFoundError,
+    AttachmentPageNotFoundError,
     AttachmentRejectedError,
     AttachmentScanPendingError,
     attachment_file,
@@ -20,6 +23,7 @@ from app.domains.files.controllers import (
     remove_attachment,
     start_upload,
     update_attachment_policy,
+    watermarked_page,
 )
 from app.domains.files.schemas import (
     AttachmentList,
@@ -56,6 +60,8 @@ def _http(error: Exception) -> HTTPException:
         )
     if isinstance(error, AttachmentBlockedError):
         return HTTPException(403, "This file was blocked by the virus scan and can't be opened.")
+    if isinstance(error, AttachmentPageNotFoundError):
+        return HTTPException(404, "This page couldn't be shown.")
     if isinstance(error, AttachmentExpiredError):
         return HTTPException(410, "This file is no longer stored. Files are kept for three years.")
     raise error
@@ -69,6 +75,7 @@ HANDLED = (
     AttachmentNotFoundError,
     AttachmentAccessError,
     AttachmentRejectedError,
+    AttachmentPageNotFoundError,
 )
 
 
@@ -159,16 +166,62 @@ async def delete_attachment(
         raise _http(error) from error
 
 
+@router.get("/ideas/{idea_id}/attachments/{attachment_id}/pages/{page}")
+async def view_attachment_page(
+    idea_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    page: Annotated[int, Path(ge=0, le=999)],
+    identity: AuthenticatedIdentity,
+    tenant: TenantDependency,
+    settings: SettingsDependency,
+    session: SessionDependency,
+    tz: Annotated[str, Query(max_length=64)] = "UTC",
+) -> Response:
+    """Attachments are view-only: each page is an image watermarked with who is looking, and when."""
+    try:
+        zone = ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = ZoneInfo("UTC")
+    stamp = datetime.now(UTC).astimezone(zone).strftime("%d %b %Y, %H:%M %Z")
+    viewer = f"{identity.user.display_name} <{identity.user.email}>"
+    try:
+        image = await watermarked_page(
+            tenant.tenant_id,
+            identity.user.id,
+            identity.roles,
+            idea_id,
+            attachment_id,
+            page,
+            viewer,
+            stamp,
+            settings,
+            session,
+        )
+    except HANDLED as error:
+        raise _http(error) from error
+    return Response(
+        image,
+        media_type="image/jpeg",
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            # Each view carries its own timestamp; never reuse one.
+            "Cache-Control": "no-store",
+            "Content-Disposition": "inline",
+        },
+    )
+
+
 @router.get("/ideas/{idea_id}/attachments/{attachment_id}/{variant}")
 async def open_attachment(
     idea_id: uuid.UUID,
     attachment_id: uuid.UUID,
-    variant: Literal["content", "preview", "download"],
+    variant: Literal["preview"],
     identity: AuthenticatedIdentity,
     tenant: TenantDependency,
     settings: SettingsDependency,
     session: SessionDependency,
 ) -> Response:
+    """The badge thumbnail. The original file is never served: open pages instead."""
     try:
         served = await attachment_file(
             tenant.tenant_id,
@@ -176,17 +229,14 @@ async def open_attachment(
             identity.roles,
             idea_id,
             attachment_id,
-            "preview" if variant == "preview" else "content",
+            variant,
             settings,
             session,
         )
     except HANDLED as error:
         raise _http(error) from error
-    inline = variant != "download"
     headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=60"}
-    url = await served.storage.download_url(
-        served.key, served.file_name, served.content_type, inline
-    )
+    url = await served.storage.download_url(served.key, served.file_name, served.content_type, True)
     if url:
         return RedirectResponse(
             url, status_code=status.HTTP_307_TEMPORARY_REDIRECT, headers=headers
@@ -194,7 +244,7 @@ async def open_attachment(
     path = served.storage.path(served.key)
     if not path.is_file():
         raise HTTPException(404, "Attachment not found.")
-    headers["Content-Disposition"] = content_disposition(served.file_name, inline)
+    headers["Content-Disposition"] = content_disposition(served.file_name, True)
     return FileResponse(path, media_type=served.content_type, headers=headers)
 
 

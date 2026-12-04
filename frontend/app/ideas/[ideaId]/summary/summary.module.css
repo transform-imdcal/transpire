@@ -1,14 +1,15 @@
 /* Read-only idea summary: one scrolling page, prose-first, no tabs. */
 .loading { display: grid; min-height: 100svh; place-content: center; background: var(--paper); color: var(--muted); font-size: var(--tp-text-sm); font-weight: 600; }
 
-.manage { display: inline-flex; min-height: 2.75rem; align-items: center; gap: .45rem; border: 1px solid var(--tp-line-strong); border-radius: var(--radius-control); padding: .55rem 1rem; color: var(--blue-deep); font-size: var(--tp-text-sm); font-weight: 700; text-decoration: none; transition: background 150ms ease-out; }
-.manage:hover { background: var(--hover); }
 
 .back { margin: -1rem 0 1.25rem; }
 .back a, .unavailable a { display: inline-flex; align-items: center; gap: .35rem; color: var(--blue-deep); font-size: var(--tp-text-sm); font-weight: 650; text-decoration: none; }
 .back a:hover, .unavailable a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .byline { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; margin: 0 0 2rem; color: var(--muted); font-size: var(--tp-text-sm); }
+/* The approval stamp sits in the top-right of the page, like a stamp on a paper form. */
+.stampSlot { float: right; margin: -.25rem .25rem 1rem 1.5rem; }
+@media (max-width: 40rem) { .stampSlot { float: none; margin: 0 0 1rem; } }
 .person { display: inline-flex; align-items: center; gap: .5rem; color: var(--ink); font-weight: 650; }
 .person > span { display: grid; width: 1.75rem; height: 1.75rem; border-radius: 50%; place-items: center; background: var(--tp-blue-soft); color: var(--blue-deep); font-size: var(--tp-text-xs); font-weight: 700; }
 
@@ -19,9 +20,8 @@
 .value small { color: var(--muted); font-size: var(--tp-text-sm); font-weight: 600; }
 .value em { color: var(--muted); font-size: var(--tp-text-xs); font-style: normal; }
 
-.story { display: grid; gap: 2rem 3rem; margin-bottom: 2.5rem; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); }
-.story h2, .facts h2 { margin: 0 0 .6rem; font-size: 1.25rem; letter-spacing: -.02em; }
-.story p { max-width: 65ch; margin: 0; font-size: 1.0625rem; line-height: 1.7; white-space: pre-wrap; }
+.caseSection { margin-bottom: 2rem; border-block: 1px solid var(--line); }
+.facts h2 { margin: 0 0 .6rem; font-size: 1.25rem; letter-spacing: -.02em; }
 
 .facts { margin-bottom: 2rem; }
 .facts dl { display: grid; margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-overlay); background: var(--tp-surface); grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); }

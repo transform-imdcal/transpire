@@ -1,0 +1,24 @@
+.viewer { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0; overflow-y: auto; border: 0; background: oklch(22% .02 254); color: oklch(96% .01 240); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.viewer::backdrop { background: oklch(15% .03 254 / .85); }
+
+.bar { position: sticky; z-index: 2; top: 0; display: flex; align-items: center; gap: 1rem; padding: .65rem max(1rem, env(safe-area-inset-right)) .65rem max(1rem, env(safe-area-inset-left)); border-bottom: 1px solid oklch(100% 0 0 / .1); background: oklch(19% .02 254 / .96); backdrop-filter: blur(8px); }
+.title { display: grid; min-width: 0; flex: 1 1 auto; gap: .1rem; }
+.title strong { overflow: hidden; font-size: var(--tp-text-md); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.title small { display: inline-flex; align-items: center; gap: .35rem; color: oklch(80% .02 240); font-size: var(--tp-text-xs); }
+.pager { display: flex; align-items: center; gap: .35rem; font-size: var(--tp-text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pager button, .close { display: inline-grid; width: 2.4rem; height: 2.4rem; cursor: pointer; place-items: center; border: 0; border-radius: .5rem; background: transparent; color: inherit; }
+.pager button:hover:not(:disabled), .close:hover { background: oklch(100% 0 0 / .1); }
+.pager button:disabled { cursor: default; opacity: .35; }
+.pager button:focus-visible, .close:focus-visible { outline: 2px solid oklch(75% .12 242); outline-offset: 1px; }
+
+.pages { display: grid; justify-items: center; gap: 1.25rem; padding: 1.5rem 1rem 3rem; }
+.page { position: relative; display: grid; width: min(100%, 56rem); min-height: 20rem; place-items: center; scroll-margin-top: 4.5rem; background: oklch(100% 0 0); box-shadow: 0 10px 40px oklch(0% 0 0 / .4); }
+.page img { display: block; width: 100%; height: auto; pointer-events: none; }
+.page img[data-state="loading"], .page img[data-state="failed"] { position: absolute; opacity: 0; }
+.pageState { display: inline-flex; align-items: center; gap: .5rem; color: oklch(45% .02 254); font-size: var(--tp-text-sm); font-weight: 600; }
+.spin { animation: spin 900ms linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+/* Printing the page while a document is open prints nothing useful. */
+@media print { :global(html[data-viewer-open="true"]) body { visibility: hidden; } }

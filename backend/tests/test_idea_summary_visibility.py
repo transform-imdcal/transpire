@@ -40,6 +40,7 @@ def _idea(status: IdeaStatus = IdeaStatus.APPROVED) -> SimpleNamespace:
         estimated_annual_saving=Decimal(1850000),
         cost_avoidance=Decimal(40000),
         investment_required=Decimal(900000),
+        financial_currency="INR",
         usd_exchange_rate=Decimal("0.0106"),
         fx_rate_date=date(2026, 11, 17),
     )

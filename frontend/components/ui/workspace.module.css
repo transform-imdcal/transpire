@@ -1,8 +1,8 @@
 /* Shared section primitives for authenticated workspaces. Tokens come from AdminShell (.app). */
 .card { min-width: 0; border: 1px solid var(--line); border-radius: .4rem; background: var(--tp-surface); }
 .card[data-tone="tinted"] { background: var(--panel); }
-.card + .card { margin-top: 1.5rem; }
-.cardHead { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; border-bottom: 1px solid var(--line); padding: 1rem 1.25rem; }
+.card + .card { margin-top: 1.1rem; }
+.cardHead { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; border-bottom: 1px solid var(--line); padding: .7rem 1rem; }
 .cardIcon { display: grid; width: 2.2rem; height: 2.2rem; flex: 0 0 auto; place-items: center; border-radius: .25rem; background: var(--tp-blue-soft); color: var(--blue-deep); }
 .card[data-tone="tinted"] .cardIcon { background: var(--tp-surface); }
 .cardTitle { min-width: 0; flex: 1 1 14rem; }
@@ -10,11 +10,11 @@
 .cardTitle p { margin: .15rem 0 0; color: var(--muted); font-size: var(--tp-text-sm); line-height: 1.45; }
 .cardMeta { color: var(--muted); font-size: var(--tp-text-sm); font-weight: 700; }
 .cardActions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.cardBody { padding: 1.25rem; }
+.cardBody { padding: 1rem; }
 .cardBody[data-flush="true"] { padding: 0; }
 
-.summary { display: grid; gap: 1px; margin-bottom: 1.75rem; overflow: hidden; border: 1px solid var(--line); border-radius: .4rem; background: var(--line); grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
-.summaryItem { display: flex; min-height: 5.5rem; align-items: center; gap: .85rem; padding: 1rem 1.25rem; background: var(--tp-surface); color: inherit; text-decoration: none; }
+.summary { display: grid; gap: 1px; margin-bottom: 1.1rem; overflow: hidden; border: 1px solid var(--line); border-radius: .4rem; background: var(--line); grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+.summaryItem { display: flex; min-height: 4.5rem; align-items: center; gap: .7rem; padding: .75rem 1rem; background: var(--tp-surface); color: inherit; text-decoration: none; }
 button.summaryItem { width: 100%; border: 0; border-radius: 0; font: inherit; text-align: left; cursor: pointer; }
 a.summaryItem:hover, a.summaryItem:focus-visible, button.summaryItem:hover, button.summaryItem:focus-visible { background: var(--panel); }
 button.summaryItem[aria-pressed="true"] { background: var(--tp-blue-soft); box-shadow: inset 0 -3px 0 var(--blue); }
@@ -23,7 +23,7 @@ button.summaryItem[aria-pressed="true"] { background: var(--tp-blue-soft); box-s
 .summaryItem[data-tone="warning"] .summaryIcon { background: var(--tp-warning-soft); color: var(--tp-warning); }
 .summaryItem[data-tone="success"] .summaryIcon { background: var(--tp-success-soft); color: var(--tp-success); }
 .summaryItem[data-tone="danger"] .summaryIcon { background: var(--tp-danger-soft); color: var(--tp-danger); }
-.summaryItem strong { display: block; font-size: 1.6rem; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.summaryItem strong { display: block; font-size: 1.4rem; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .summaryLabel { display: block; margin-top: .15rem; font-size: var(--tp-text-sm); font-weight: 700; }
 .summaryNote { display: block; color: var(--muted); font-size: var(--tp-text-xs); }
 
@@ -44,27 +44,27 @@ button.summaryItem[aria-pressed="true"] { background: var(--tp-blue-soft); box-s
  * Sections are separated by space, not boxes; only tables and lists keep a surface. Tiles are soft panels.
  */
 :global([data-area="workspace"]) .card { border: 0; border-radius: 0; background: transparent; }
-:global([data-area="workspace"]) .card + .card { margin-top: 2.5rem; }
-:global([data-area="workspace"]) .cardHead { border-bottom: 0; padding: 0 0 .9rem; gap: .65rem; }
+:global([data-area="workspace"]) .card + .card { margin-top: 1.1rem; }
+:global([data-area="workspace"]) .cardHead { border-bottom: 0; padding: 0 0 .45rem; gap: .5rem; }
 :global([data-area="workspace"]) .cardIcon { width: 1.75rem; height: 1.75rem; border-radius: 50%; background: transparent; color: var(--blue); }
-:global([data-area="workspace"]) .cardTitle h2 { font-size: 1.25rem; letter-spacing: -.02em; }
+:global([data-area="workspace"]) .cardTitle h2 { font-size: var(--tp-text-md); letter-spacing: -.015em; }
 :global([data-area="workspace"]) .cardBody { padding: 0; }
 :global([data-area="workspace"]) .card:has(> .cardBody[data-flush="true"]) > .cardBody { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-overlay); background: var(--tp-surface); }
-:global([data-area="workspace"]) .card[data-tone="tinted"] > .cardBody { border-radius: var(--radius-overlay); padding: 1.25rem; background: var(--panel); }
+:global([data-area="workspace"]) .card[data-tone="tinted"] > .cardBody { border-radius: var(--radius-overlay); padding: .9rem; background: var(--panel); }
 
-:global([data-area="workspace"]) .summary { gap: .75rem; margin-bottom: 2.5rem; overflow: visible; border: 0; border-radius: 0; background: transparent; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
-:global([data-area="workspace"]) .summaryItem { min-height: 0; align-items: flex-start; flex-direction: column; gap: .6rem; border-radius: var(--radius-overlay); padding: 1rem 1.1rem; background: var(--panel); transition: background 150ms ease-out, box-shadow 150ms ease-out; }
+:global([data-area="workspace"]) .summary { gap: .5rem; margin-bottom: .85rem; overflow: visible; border: 0; border-radius: 0; background: transparent; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
+:global([data-area="workspace"]) .summaryItem { min-height: 0; align-items: center; flex-direction: row; gap: .6rem; border-radius: var(--radius-panel); padding: .55rem .75rem; background: var(--panel); transition: background 150ms ease-out, box-shadow 150ms ease-out; }
 :global([data-area="workspace"]) a.summaryItem:hover, :global([data-area="workspace"]) button.summaryItem:hover { background: var(--hover); }
 :global([data-area="workspace"]) button.summaryItem[aria-pressed="true"] { background: var(--tp-blue-soft); box-shadow: inset 0 0 0 2px var(--blue); }
 :global([data-area="workspace"]) .summaryIcon { width: 2rem; height: 2rem; background: var(--tp-surface); }
-:global([data-area="workspace"]) .summaryItem strong { font-size: 1.75rem; }
+:global([data-area="workspace"]) .summaryItem strong { font-size: 1.25rem; }
 
 :global([data-area="workspace"]) .status { min-height: 1.75rem; border-color: transparent; padding: .2rem .7rem; font-weight: 700; }
 
 @media (max-width: 40rem) {
-  :global([data-area="workspace"]) .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-bottom: 1.75rem; }
+  :global([data-area="workspace"]) .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-bottom: .85rem; }
   :global([data-area="workspace"]) .summaryItem { gap: .35rem; padding: .8rem .9rem; }
   :global([data-area="workspace"]) .summaryIcon { display: none; }
-  :global([data-area="workspace"]) .summaryItem strong { font-size: 1.4rem; }
+  :global([data-area="workspace"]) .summaryItem strong { font-size: 1.2rem; }
   :global([data-area="workspace"]) .summaryNote { display: none; }
 }

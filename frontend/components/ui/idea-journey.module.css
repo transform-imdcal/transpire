@@ -1,5 +1,5 @@
 /* Journey: submission to delivery on one line, wrapping on small screens */
-.journey { display: flex; flex-wrap: wrap; gap: .5rem 0; margin: 0 0 1.75rem; padding: 0; list-style: none; }
+.journey { display: flex; flex-wrap: wrap; gap: .5rem 0; margin: 0 0 1rem; padding: 0; list-style: none; }
 .step { position: relative; display: flex; min-width: 9rem; flex: 1 1 0; align-items: flex-start; gap: .55rem; padding-right: 1rem; }
 .step:not(:last-child)::after { position: absolute; top: .8rem; right: .25rem; left: 2.15rem; height: 2px; border-radius: 2px; background: var(--line); content: ""; }
 .step[data-state="done"]:not(:last-child)::after { background: var(--tp-success-line); }

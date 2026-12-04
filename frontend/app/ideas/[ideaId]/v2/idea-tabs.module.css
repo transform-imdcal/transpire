@@ -1,0 +1,81 @@
+/* Tabbed idea page (sample).
+   Neutral by default: one white sheet, hairline rules, hierarchy from type and spacing.
+   One accent (blue) marks where you are and the main action; colour otherwise means status only:
+   green = step done, amber = needs your attention, red = stopped. */
+.loading { display: grid; min-height: 100svh; place-content: center; background: var(--paper); color: var(--muted); font-size: var(--tp-text-sm); font-weight: 600; }
+.skeleton { display: grid; gap: .75rem; }
+.skeleton span { display: block; height: 4.5rem; border-radius: var(--radius-overlay); background: var(--hover); }
+.page, .panel { min-width: 0; }
+.stack { display: grid; gap: 1rem; }
+
+/* Journey steps: underline tabs, the step number doubles as progress */
+.steps { display: grid; margin-bottom: 1.25rem; border-bottom: 1px solid var(--line); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.steps button { display: flex; min-width: 0; cursor: pointer; align-items: center; gap: .6rem; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; padding: .7rem .25rem .8rem 0; background: none; color: var(--muted); font: inherit; text-align: left; }
+.steps button:hover:not(:disabled) { color: var(--ink); }
+.steps button[aria-selected="true"] { border-bottom-color: var(--blue); color: var(--ink); }
+.steps button:disabled { cursor: default; color: var(--subtle); }
+.steps button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; border-radius: 4px; }
+.marker { display: grid; width: 1.5rem; height: 1.5rem; flex: 0 0 auto; border: 1.5px solid currentColor; border-radius: 50%; place-items: center; font-size: .75rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.steps button[aria-selected="true"] .marker { border-color: var(--blue); background: var(--blue); color: var(--on-accent); }
+.steps button[data-state="done"] .marker { border-color: var(--tp-success); background: var(--tp-success); color: var(--tp-surface); }
+.steps button[data-state="stopped"] .marker { border-color: var(--tp-danger); color: var(--tp-danger); }
+.steps button:disabled .marker { border-style: dashed; }
+.stepText { display: grid; min-width: 0; }
+.stepText strong { font-size: var(--tp-text-md); font-weight: 650; }
+.stepText small { overflow: hidden; color: var(--muted); font-size: var(--tp-text-xs); text-overflow: ellipsis; white-space: nowrap; }
+
+/* What happens next: neutral; amber only when something waits on you */
+.next { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-bottom: 1rem; border: 1px solid var(--line); border-radius: var(--radius-overlay); padding: .75rem 1rem; background: var(--tp-surface); }
+.next[data-attention="true"] { border-color: var(--tp-warning-line); background: var(--tp-warning-soft); }
+.next p { display: grid; flex: 1 1 18rem; gap: .1rem; margin: 0; }
+.next p strong { font-size: var(--tp-text-md); font-weight: 650; }
+.next p span { color: var(--muted); font-size: var(--tp-text-sm); }
+.next button, .next a { display: inline-flex; min-height: 2.5rem; cursor: pointer; align-items: center; gap: .4rem; border: 0; border-radius: var(--radius-control); padding: 0 1rem; background: var(--blue); color: var(--on-accent); font: inherit; font-size: var(--tp-text-sm); font-weight: 650; text-decoration: none; }
+.next button:hover, .next a:hover { background: var(--blue-deep); }
+
+/* The sheet: one surface, sections divided by hairlines */
+.sheet { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-overlay); background: var(--tp-surface); }
+.sheet > * + * { border-top: 1px solid var(--line); }
+/* Stamped over the top-right corner of the sheet, as ink over paper; it never blocks clicks. */
+.sheet { position: relative; }
+.sheet > .stampSlot { position: absolute; z-index: 1; top: .9rem; right: 1.25rem; border-top: 0; opacity: .92; pointer-events: none; }
+.sheet > .stampSlot + * { border-top: 0; }
+@media (max-width: 40rem) { .sheet > .stampSlot { position: static; display: flex; justify-content: flex-end; padding: 1rem 1rem 0; } }
+.section { min-width: 0; padding: 1.1rem 1.25rem 1.25rem; }
+.section h2 { margin: 0 0 .55rem; color: var(--muted); font-size: var(--tp-text-xs); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.columns > .section + .section { border-left: 1px solid var(--line); }
+.prose { max-width: 68ch; margin: 0; font-size: 1rem; line-height: 1.65; white-space: pre-wrap; }
+
+/* Key numbers in one row */
+.stats { display: grid; margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.stat { min-width: 0; padding: 1rem 1.25rem; }
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat dt { color: var(--muted); font-size: var(--tp-text-xs); font-weight: 600; }
+.stat dd { margin: .2rem 0 0; font-size: 1.4rem; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.stat[data-small="true"] dd { font-size: var(--tp-text-md); line-height: 1.4; }
+.stat small { display: block; margin-top: .15rem; color: var(--muted); font-size: var(--tp-text-xs); }
+
+.facts { display: grid; gap: .9rem 1.5rem; margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.facts dt { color: var(--muted); font-size: var(--tp-text-xs); font-weight: 600; }
+.facts dd { display: flex; align-items: center; gap: .3rem; margin: .15rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.facts dd[data-hidden="true"] { color: var(--subtle); font-weight: 500; }
+
+.people { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; margin: 0 0 .9rem; padding: 0; list-style: none; }
+.people li { display: flex; align-items: center; gap: .55rem; }
+.people li > span { display: grid; width: 2rem; height: 2rem; border-radius: 50%; place-items: center; background: var(--panel); color: var(--ink); font-size: var(--tp-text-xs); font-weight: 700; }
+.people strong { display: block; font-size: var(--tp-text-sm); }
+.people small { color: var(--muted); font-size: var(--tp-text-xs); }
+
+.locked { display: grid; justify-items: start; gap: .6rem; max-width: 40rem; border: 1px dashed var(--tp-line-strong); border-radius: var(--radius-overlay); padding: 1.25rem; color: var(--muted); }
+.locked p { margin: 0; color: var(--ink); line-height: 1.55; }
+.locked a { display: inline-flex; align-items: center; gap: .35rem; color: var(--blue-deep); font-weight: 650; }
+.note { display: flex; align-items: center; gap: .45rem; margin: 0; padding: .75rem 1.25rem; color: var(--muted); font-size: var(--tp-text-xs); }
+
+@media (max-width: 48rem) {
+  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .columns > .section + .section { border-top: 1px solid var(--line); border-left: 0; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat:nth-child(odd) { border-left: 0; }
+  .stat:nth-child(n + 3) { border-top: 1px solid var(--line); }
+}

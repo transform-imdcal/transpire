@@ -59,9 +59,9 @@
 .readOnly { border: 1px solid var(--line); border-radius: .3rem; padding: .85rem 1rem; background: var(--panel); }
 .readOnly span { color: var(--muted); font-size: var(--tp-text-xs); font-weight: 800; }
 .readOnly p { max-width: 72ch; margin: .3rem 0 0; color: var(--ink); font-size: var(--tp-text-md); line-height: 1.55; white-space: pre-wrap; }
-.facts { display: grid; gap: 0; margin: 0; }
+/* Facts run across the page in columns rather than down a side panel. */
+.facts { display: grid; gap: 0 2rem; margin: 0; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }
 .facts > div { display: flex; min-height: 2.9rem; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line); padding: .45rem 0; }
-.facts > div:last-child { border-bottom: 0; }
 .facts dt { color: var(--muted); font-size: var(--tp-text-sm); }
 .facts dd { margin: 0; color: var(--ink); font-size: var(--tp-text-sm); font-weight: 700; text-align: right; overflow-wrap: anywhere; }
 .charterText { margin-top: 1.1rem; }
@@ -150,8 +150,6 @@
   .milestoneEditor { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (min-width: 56rem) {
-  .overviewGrid { grid-template-columns: minmax(0, 1.6fr) minmax(17rem, .75fr); }
-  .charterGrid { grid-template-columns: minmax(16rem, .7fr) minmax(0, 1.3fr); }
 }
 @media (min-width: 64rem) {
   .actionRow { grid-template-columns: minmax(12rem, 1.4fr) minmax(10rem, 1fr) minmax(8rem, .7fr) minmax(9rem, .8fr) auto; }

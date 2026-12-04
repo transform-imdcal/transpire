@@ -1,0 +1,8 @@
+.slot { position: fixed; z-index: 90; bottom: 1.25rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); }
+.toast { display: flex; align-items: center; gap: .6rem; border-radius: var(--radius-overlay); padding: .6rem .5rem .6rem 1rem; background: var(--ink); color: var(--paper); box-shadow: 0 .75rem 2rem var(--shadow-color); font-size: var(--tp-text-sm); animation: rise 220ms cubic-bezier(.16, 1, .3, 1); }
+.toast svg:first-child { flex: 0 0 auto; color: oklch(80% .15 152); }
+.toast p { margin: 0; font-weight: 600; }
+.toast button { display: grid; width: 2rem; height: 2rem; flex: 0 0 auto; cursor: pointer; place-items: center; border: 0; border-radius: var(--radius-control); background: transparent; color: inherit; }
+.toast button:hover, .toast button:focus-visible { background: oklch(100% 0 0 / .12); outline: none; }
+@keyframes rise { from { opacity: 0; transform: translateY(.5rem); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }

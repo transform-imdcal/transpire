@@ -1,10 +1,11 @@
 .selectField { position: relative; display: grid; gap: .42rem; min-width: 0; }
 .selectField > label { font-size: var(--tp-control-label); font-weight: 760; }
-.selectTrigger { display: flex; width: 100%; min-height: 3rem; cursor: pointer; align-items: center; justify-content: space-between; gap: .75rem; border: 1px solid var(--line); border-radius: .25rem; padding: .55rem .7rem .55rem .8rem; outline: none; background: var(--field); color: var(--ink); text-align: left; transition: border-color 160ms ease-out, box-shadow 160ms ease-out, background 160ms ease-out; }
+.selectTrigger { display: flex; width: 100%; min-height: 3rem; cursor: pointer; align-items: center; justify-content: space-between; gap: .75rem; border: 1px solid var(--input-line); border-radius: .25rem; padding: .55rem .7rem .55rem .8rem; outline: none; background: var(--input-bg); box-shadow: var(--input-shadow); color: var(--ink); text-align: left; transition: border-color 160ms ease-out, box-shadow 160ms ease-out, background 160ms ease-out; }
 .selectTrigger span { display: grid; gap: .1rem; min-width: 0; }
 .selectTrigger strong { overflow: hidden; font-size: var(--tp-control-value); text-overflow: ellipsis; white-space: nowrap; }
 .selectTrigger small { color: var(--muted); font-size: var(--tp-control-hint); font-weight: 520; }
 .selectTrigger svg { flex: 0 0 auto; color: var(--muted); transition: transform 180ms cubic-bezier(.16,1,.3,1); }
+.selectTrigger:hover:not(:disabled) { border-color: var(--blue); }
 .selectTrigger[aria-expanded="true"] { border-color: var(--blue); box-shadow: 0 0 0 3px oklch(59% .14 242 / .13); }
 .selectTrigger[aria-invalid="true"] { border-color: var(--tp-danger); background: var(--tp-danger-soft); box-shadow: 0 0 0 3px oklch(53% .19 25 / .12); }
 .selectTrigger[aria-expanded="true"] svg { transform: rotate(180deg); }

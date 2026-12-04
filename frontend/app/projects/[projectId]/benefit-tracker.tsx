@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Check, Clock3, Flag, Send, ShieldCheck, Undo2 } from "lucide-react";
+import { AlertTriangle, Check, Clock3, Send, ShieldCheck, Undo2 } from "lucide-react";
 import { useCallback, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import styles from "./benefit-tracker.module.css";
@@ -10,7 +10,7 @@ export type BenefitMonth = {
   status: string; notes?: string; finance_approved: boolean; finance_status?: string; finance_comment?: string;
 };
 export type BenefitTracking = {
-  state: "waiting" | "open" | "unplanned"; milestone_title: string | null; milestone_due: string | null; milestone_status: string | null;
+  state: "waiting" | "open"; milestones_complete: number; milestones_total: number; last_due: string | null;
   annual_target: string; kpi_only: boolean; kpi_name: string; kpi_baseline: string; kpi_target: string; can_record: boolean; can_validate: boolean;
 };
 type TrackerProject = { id: string; benefit_periods: BenefitMonth[]; benefits?: BenefitTracking | null };
@@ -62,16 +62,10 @@ export function BenefitTracker<P extends TrackerProject>({ project, onChange, on
 
     {error ? <p className={styles.error} role="alert">{error}</p> : null}
 
-    {tracking.state === "unplanned" ? <div className={styles.waiting}>
-      <Flag size={20} aria-hidden="true" />
-      <div><strong>No milestone marks when benefits start</strong><p>Choose the milestone after which savings begin, for example go-live. Monthly tracking opens when it&apos;s complete.</p></div>
-      {tracking.can_record ? <button type="button" className={styles.primary} onClick={onOpenMilestones}>Go to milestones</button> : null}
-    </div> : null}
-
     {tracking.state === "waiting" ? <div className={styles.waiting}>
       <Clock3 size={20} aria-hidden="true" />
-      <div><strong>Benefits start after &ldquo;{tracking.milestone_title}&rdquo;</strong><p>{tracking.milestone_due ? `It's due ${formatMonthDay(tracking.milestone_due)}. ` : ""}Twelve months of tracking open when it&apos;s marked complete, with the target spread across them as a starting plan.</p></div>
-      <button type="button" className={styles.secondary} onClick={onOpenMilestones}>View milestone</button>
+      <div><strong>Savings tracking opens when the project is implemented</strong><p>{tracking.milestones_total ? `${tracking.milestones_complete} of ${tracking.milestones_total} milestones complete${tracking.last_due ? `, last one due ${formatMonthDay(tracking.last_due)}` : ""}. ` : "Add milestones first. "}When every milestone is complete, twelve months open here with the target spread across them.</p></div>
+      <button type="button" className={styles.secondary} onClick={onOpenMilestones}>View milestones</button>
     </div> : null}
 
     {tracking.state === "open" ? <div className={styles.tableWrap}>

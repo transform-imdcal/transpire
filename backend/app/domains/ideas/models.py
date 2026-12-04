@@ -88,6 +88,10 @@ class Idea(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
     estimated_annual_saving: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
     cost_avoidance: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
     investment_required: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
+    # ISO 4217 code the contributor entered the estimate in.
+    financial_currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="INR", server_default="INR"
+    )
     usd_exchange_rate: Mapped[Decimal | None] = mapped_column(Numeric(18, 8), nullable=True)
     fx_rate_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     workflow_version_id: Mapped[uuid.UUID | None] = mapped_column(

@@ -10,6 +10,7 @@ from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.configuration.models import ConfigurationItem
 from app.domains.ideas.models import Idea, ProjectCharter
 from app.domains.identity.models import User
+from app.domains.projects.access import visible_idea_ids
 from app.domains.projects.models import Project, ProjectTeamMember
 from app.domains.projects.schemas import CharterListEntry
 
@@ -17,7 +18,7 @@ ACTIVE_TEAM_STATUSES = ("invited", "accepted")
 
 
 async def list_charters(
-    tenant_id: uuid.UUID, user_id: uuid.UUID, session: AsyncSession
+    tenant_id: uuid.UUID, user_id: uuid.UUID, roles: list[str], session: AsyncSession
 ) -> list[CharterListEntry]:
     site = aliased(ConfigurationItem)
     department = aliased(ConfigurationItem)
@@ -79,6 +80,9 @@ async def list_charters(
                 .order_by(ProjectCharter.updated_at.desc())
             )
         ).all()
+        visible = await visible_idea_ids(session, tenant_id, user_id, roles)
+        if visible is not None:
+            rows = [row for row in rows if row[1].id in visible]
         entries: list[CharterListEntry] = []
         for (
             project,

@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
-import { IdeaDetail } from "./idea-detail";
+import { IdeaSummary } from "./summary/idea-summary";
 
 export const metadata: Metadata = {
-  title: "Idea details | TRANSPIRE",
-  description: "Review an idea, its approval route, and its implementation charter.",
+  title: "Idea | TRANSPIRE",
+  description: "An idea, where it is in its journey, and what happens next.",
 };
 
-export default async function IdeaDetailPage({ params }: { params: Promise<{ ideaId: string }> }) {
+/** The one page for an idea. /ideas/{id}/summary renders the same page for older links. */
+export default async function IdeaPage({ params }: { params: Promise<{ ideaId: string }> }) {
   const { ideaId } = await params;
-  return <IdeaDetail ideaId={ideaId} />;
+  return <IdeaSummary ideaId={ideaId} />;
 }

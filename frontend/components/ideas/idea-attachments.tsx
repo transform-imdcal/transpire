@@ -1,9 +1,10 @@
 "use client";
 
-import { AlertCircle, Download, ExternalLink, FileText, ImageIcon, Loader2, Paperclip, Trash2, UploadCloud, X } from "lucide-react";
+import { AlertCircle, Eye, FileText, ImageIcon, Loader2, Paperclip, Trash2, UploadCloud, X } from "lucide-react";
 import { DragEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { apiRequest, apiUrl, csrfToken } from "@/lib/api";
+import { AttachmentViewer } from "./attachment-viewer";
 import styles from "./idea-attachments.module.css";
 
 export type AttachmentRecord = {
@@ -195,6 +196,7 @@ export function IdeaAttachments({ ideaId, ensureIdea, editable, hideWhenEmpty = 
 
 function ReadyBadge({ ideaId, item, canRemove, onRemove }: { ideaId: string; item: AttachmentRecord; canRemove: boolean; onRemove: () => void }) {
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [viewing, setViewing] = useState(false);
   const base = `/ideas/${ideaId}/attachments/${item.id}`;
   const pending = item.status !== "ready";
   const scanning = item.scan_status === "pending";
@@ -202,25 +204,25 @@ function ReadyBadge({ ideaId, item, canRemove, onRemove }: { ideaId: string; ite
   const closed = pending || scanning || blocked;
   return (
     <li className={styles.badge} data-pending={pending}>
-      <a className={styles.thumb} href={closed ? undefined : apiUrl(`${base}/content`)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${item.file_name}`}>
+      <button type="button" className={styles.thumb} disabled={closed} onClick={() => setViewing(true)} onContextMenu={(event) => event.preventDefault()} aria-label={`View ${item.file_name}`}>
         {item.has_preview && !previewFailed && !closed
           // eslint-disable-next-line @next/next/no-img-element -- authenticated API image, not a static asset
-          ? <img src={apiUrl(`${base}/preview`)} alt="" loading="lazy" data-document={isPdf(item.content_type)} onError={() => setPreviewFailed(true)} />
+          ? <img src={apiUrl(`${base}/preview`)} alt="" loading="lazy" draggable={false} data-document={isPdf(item.content_type)} onError={() => setPreviewFailed(true)} />
           : <span className={styles.placeholder}>{isPdf(item.content_type) ? <FileText size={30} /> : <ImageIcon size={30} />}</span>}
         <span className={styles.kind}>{kindLabel(item.content_type)}</span>
         {pending ? <span className={styles.overlay}>Upload not finished</span> : null}
         {scanning ? <span className={styles.overlay}>Checking for viruses…</span> : null}
         {blocked ? <span className={styles.overlay} data-tone="danger">Blocked by virus scan</span> : null}
-      </a>
+      </button>
       <div className={styles.meta}>
         <strong title={item.file_name}>{item.file_name}</strong>
         <small>{[formatSize(item.size_bytes), item.page_count && isPdf(item.content_type) ? `${item.page_count} ${item.page_count === 1 ? "page" : "pages"}` : null].filter(Boolean).join(" · ")}</small>
       </div>
       <div className={styles.actions}>
-        {!closed ? <a href={apiUrl(`${base}/content`)} target="_blank" rel="noopener noreferrer" title="Open"><ExternalLink size={15} /><span className={styles.srOnly}>Open {item.file_name}</span></a> : null}
-        {!closed ? <a href={apiUrl(`${base}/download`)} title="Download"><Download size={15} /><span className={styles.srOnly}>Download {item.file_name}</span></a> : null}
+        {!closed ? <button type="button" onClick={() => setViewing(true)} title="View"><Eye size={15} /><span className={styles.srOnly}>View {item.file_name}</span></button> : null}
         {canRemove ? <button type="button" onClick={onRemove} title="Remove"><Trash2 size={15} /><span className={styles.srOnly}>Remove {item.file_name}</span></button> : null}
       </div>
+      {viewing ? <AttachmentViewer ideaId={ideaId} attachmentId={item.id} fileName={item.file_name} pageCount={item.page_count ?? 1} onClose={() => setViewing(false)} /> : null}
     </li>
   );
 }

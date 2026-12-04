@@ -35,6 +35,7 @@ from app.domains.ideas.controllers import (
     update_idea_bank_policy,
     withdraw_join_request,
 )
+from app.domains.ideas.dashboard import Dashboard, get_dashboard
 from app.domains.ideas.endorsements import (
     EndorsementAccessError,
     EndorsementNotFoundError,
@@ -112,6 +113,14 @@ async def read_exchange_rate(
             status_code=503,
             detail="USD conversion is temporarily unavailable. INR values can still be saved.",
         ) from error
+
+
+@router.get("/dashboard", response_model=Dashboard)
+async def read_dashboard(
+    identity: AuthenticatedIdentity, tenant: TenantDependency, session: SessionDependency
+) -> Dashboard:
+    """Organisation dashboard for Home (current financial year)."""
+    return await get_dashboard(tenant.tenant_id, identity.roles, session)
 
 
 @router.get("/leaderboard", response_model=Leaderboard)

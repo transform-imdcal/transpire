@@ -14,6 +14,8 @@ def submission_command(**overrides: object) -> IdeaUpsertCommand:
         "problem_statement": "Operators wait for verified tooling during changeovers.",
         "business_case": "Preparing tooling earlier will reduce avoidable downtime.",
         "impacts": ["delivery"],
+        "current_state": "22 minutes",
+        "target_state": "5 minutes",
     }
     values.update(overrides)
     return IdeaUpsertCommand.model_validate(values)
@@ -29,4 +31,11 @@ def test_submission_still_requires_current_required_fields() -> None:
     command = submission_command(title="")
 
     with pytest.raises(IdeaValidationError, match="required fields: title"):
+        _validate_required_submission(command)
+
+
+def test_submission_requires_before_and_after() -> None:
+    command = submission_command(current_state="", target_state=" ")
+
+    with pytest.raises(IdeaValidationError, match="current state, target state"):
         _validate_required_submission(command)

@@ -8,8 +8,8 @@
 .results { margin-top: 1.5rem; }
 .tableWrap { position: relative; overflow-x: auto; }
 .tableWrap table { width: 100%; min-width: 60rem; border-collapse: collapse; font-size: var(--tp-text-sm); }
-.tableWrap th { padding: .7rem 1rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--tp-text-xs); font-weight: 650; text-align: left; white-space: nowrap; }
-.tableWrap td { border-top: 1px solid var(--line); padding: 1rem; vertical-align: middle; }
+.tableWrap th { padding: .55rem .8rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--tp-text-xs); font-weight: 650; text-align: left; white-space: nowrap; }
+.tableWrap td { border-top: 1px solid var(--line); padding: .6rem .8rem; vertical-align: middle; }
 .tableWrap tbody tr:first-child td { border-top: 0; }
 .tableWrap td > strong, .tableWrap td > span:not([data-tone]), .tableWrap td > small { display: block; }
 .reference { margin-bottom: .2rem; color: var(--muted); font-size: var(--tp-text-xs); font-weight: 600; }
@@ -29,7 +29,7 @@
 .expand[aria-expanded="true"] svg { transform: rotate(180deg); }
 .expand:disabled { cursor: default; opacity: .3; }
 .detailRow td { padding: 0; background: var(--panel); }
-.detail { display: grid; gap: 1rem 1.5rem; padding: 1.25rem; animation: reveal 180ms cubic-bezier(.16,1,.3,1) both; }
+.detail { display: grid; gap: .75rem 1.25rem; padding: .9rem; animation: reveal 180ms cubic-bezier(.16,1,.3,1) both; }
 .detail span { color: var(--muted); font-size: var(--tp-text-xs); font-weight: 800; }
 .detail p { max-width: 70ch; margin: .25rem 0 0; font-size: var(--tp-text-md); line-height: 1.55; }
 .empty { display: grid; min-height: 16rem; place-content: center; justify-items: center; padding: 2rem; text-align: center; }

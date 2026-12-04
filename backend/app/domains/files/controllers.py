@@ -35,7 +35,7 @@ from app.domains.files.schemas import (
     UploadIntentCommand,
     UploadIntentRecord,
 )
-from app.domains.ideas.controllers import can_manage_idea
+from app.domains.ideas.controllers import BANK_STATUSES, can_manage_idea
 from app.domains.ideas.models import Idea, IdeaApprovalStage, IdeaStatus
 from app.domains.identity.models import User
 
@@ -212,9 +212,11 @@ async def _idea_access(
         ).all()
     )
     can_edit = idea.submitter_user_id == user_id and idea.status in EDITABLE_STATUSES
-    # Drafts stay private to their owner, even from admins (same rule as the idea itself).
+    # Anyone who can open the idea may view its documents (watermarked, view-only): everyone
+    # once it is in the Idea Bank, otherwise its owner, approvers and admins. Drafts stay private.
     can_view = can_edit or (
-        idea.status != IdeaStatus.DRAFT and can_manage_idea(idea, stages, user_id, roles)
+        idea.status != IdeaStatus.DRAFT
+        and (idea.status in BANK_STATUSES or can_manage_idea(idea, stages, user_id, roles))
     )
     if not can_view:
         raise AttachmentAccessError
@@ -698,6 +700,62 @@ async def attachment_file(
     if await storage.size(served.key) is None:
         raise AttachmentExpiredError
     return served
+
+
+class AttachmentPageNotFoundError(RuntimeError):
+    """The page asked for is outside the document, or it couldn't be drawn."""
+
+
+async def watermarked_page(
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    roles: list[str],
+    idea_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    page: int,
+    viewer: str,
+    stamp: str,
+    settings: Settings,
+    session: AsyncSession,
+) -> bytes:
+    """One page of an attachment as a JPEG with the viewer and time burned in.
+
+    The original never leaves the server: this is the only way to look at a file.
+    """
+    served = await attachment_file(
+        tenant_id, user_id, roles, idea_id, attachment_id, "content", settings, session
+    )
+    kind = "pdf" if served.content_type in PDF_TYPES else "image"
+    with tempfile.TemporaryDirectory(prefix="transpire-page-") as workdir:
+        source, target = Path(workdir) / "original", Path(workdir) / "page.jpg"
+        await served.storage.download_to(served.key, source)
+        backend_root = Path(__file__).resolve().parents[3]
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "app.domains.files.render",
+            "page",
+            kind,
+            str(source),
+            str(target),
+            str(page),
+            viewer,
+            stamp,
+            cwd=str(backend_root),
+            env={"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(backend_root)},
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+            preexec_fn=_limit_child,
+        )
+        try:
+            await asyncio.wait_for(process.wait(), RENDER_TIMEOUT_SECONDS)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            raise AttachmentPageNotFoundError from None
+        if process.returncode != 0 or not target.is_file():
+            raise AttachmentPageNotFoundError
+        return target.read_bytes()
 
 
 # ---------------------------------------------------------------- housekeeping

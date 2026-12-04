@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import case, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -18,6 +18,7 @@ from app.domains.ideas.models import Idea, ProjectCharter
 from app.domains.identity.access import can_contribute, is_workspace_admin
 from app.domains.identity.models import Membership, MembershipStatus, User
 from app.domains.identity.queries import contributing_membership
+from app.domains.projects.access import visible_idea_ids
 from app.domains.projects.models import (
     Project,
     ProjectAction,
@@ -254,7 +255,9 @@ async def list_team_candidates(
         ]
 
 
-async def list_projects(tenant_id: uuid.UUID, session: AsyncSession) -> list[ProjectPortfolioEntry]:
+async def list_projects(
+    tenant_id: uuid.UUID, user_id: uuid.UUID, roles: list[str], session: AsyncSession
+) -> list[ProjectPortfolioEntry]:
     site = aliased(ConfigurationItem)
     department = aliased(ConfigurationItem)
     async with session.begin():
@@ -263,10 +266,11 @@ async def list_projects(tenant_id: uuid.UUID, session: AsyncSession) -> list[Pro
             select(
                 ProjectMilestone.project_id.label("project_id"),
                 func.count(ProjectMilestone.id).label("milestone_count"),
+                # Progress is the share of milestones complete; milestones carry no weights.
                 func.coalesce(
-                    func.sum(ProjectMilestone.progress * ProjectMilestone.weight), 0
+                    func.sum(case((ProjectMilestone.status == "complete", 100), else_=0)), 0
                 ).label("weighted"),
-                func.coalesce(func.sum(ProjectMilestone.weight), 0).label("weight"),
+                func.count(ProjectMilestone.id).label("weight"),
             )
             .where(ProjectMilestone.tenant_id == tenant_id)
             .group_by(ProjectMilestone.project_id)
@@ -293,6 +297,9 @@ async def list_projects(tenant_id: uuid.UUID, session: AsyncSession) -> list[Pro
                 .order_by(Project.updated_at.desc())
             )
         ).all()
+        visible = await visible_idea_ids(session, tenant_id, user_id, roles)
+        if visible is not None:
+            rows = [row for row in rows if row[1].id in visible]
         months_by_project: dict[uuid.UUID, list[ProjectBenefitMonth]] = {}
         for month in (
             await session.scalars(
@@ -359,6 +366,10 @@ async def get_project_workspace(
             raise ProjectNotFoundError
 
         project, idea, charter, site_name, department_name = project_row
+        visible = await visible_idea_ids(session, tenant_id, user_id, roles)
+        if visible is not None and idea.id not in visible:
+            # Same answer as a missing project, so its existence isn't revealed.
+            raise ProjectNotFoundError
         milestone_rows = list(
             (
                 await session.scalars(
@@ -501,12 +512,14 @@ async def get_project_workspace(
         benefit_periods = [benefit_period_record(month) for month in months]
         target = annual_target_lakhs(idea)
         achieved, validated, line_of_sight = benefit_totals(months)
-        benefits_milestone = next((item for item in milestone_rows if item.benefits_start), None)
+        # Monthly tracking opens once the change is implemented: every milestone complete.
         benefits = BenefitTrackingRecord(
-            state="open" if months else "waiting" if benefits_milestone else "unplanned",
-            milestone_title=benefits_milestone.title if benefits_milestone else None,
-            milestone_due=benefits_milestone.planned_end if benefits_milestone else None,
-            milestone_status=benefits_milestone.status if benefits_milestone else None,
+            state="open" if months else "waiting",
+            milestones_complete=sum(1 for item in milestone_rows if item.status == "complete"),
+            milestones_total=len(milestone_rows),
+            last_due=max(
+                (item.planned_end for item in milestone_rows if item.planned_end), default=None
+            ),
             annual_target=target,
             kpi_only=charter.benefit_type == "kpi_only",
             kpi_name=charter.kpi_name,
@@ -516,10 +529,8 @@ async def get_project_workspace(
             and project.status != ProjectStatus.CHARTER_IN_PROGRESS.value,
             can_validate=is_workspace_admin(roles),
         )
-        total_weight = sum((milestone.weight for milestone in milestone_rows), Decimal(0))
-        weighted_progress = sum(
-            (milestone.progress * milestone.weight for milestone in milestone_rows), Decimal(0)
-        )
+        # Progress is the share of milestones complete; milestones carry no weights.
+        complete_count = sum(1 for milestone in milestone_rows if milestone.status == "complete")
 
         return ProjectWorkspaceRecord(
             id=project.id,
@@ -538,7 +549,11 @@ async def get_project_workspace(
             start_date=charter.start_date,
             target_completion_date=project.target_completion_date,
             baseline_version=project.active_baseline_version,
-            progress=(weighted_progress / total_weight if total_weight else Decimal(0)),
+            progress=(
+                Decimal(complete_count * 100) / Decimal(len(milestone_rows))
+                if milestone_rows
+                else Decimal(0)
+            ),
             target=target,
             achieved=achieved,
             validated=validated,
@@ -557,6 +572,8 @@ async def get_project_workspace(
                     outcome=milestone.outcome,
                     owner_name=milestone.owner_name,
                     owner_user_id=milestone.owner_user_id,
+                    owner_user_ids=milestone.owner_user_ids
+                    or ([milestone.owner_user_id] if milestone.owner_user_id else []),
                     planned_start=milestone.planned_start,
                     planned_end=milestone.planned_end,
                     actual_start=milestone.actual_start,
@@ -570,7 +587,6 @@ async def get_project_workspace(
                     actions=actions_by_milestone.get(milestone.id, []),
                     baseline_planned_end=milestone.baseline_planned_end,
                     baseline_weight=milestone.baseline_weight,
-                    benefits_start=milestone.benefits_start,
                     variance_days=(
                         (milestone.planned_end - milestone.baseline_planned_end).days
                         if milestone.planned_end and milestone.baseline_planned_end
@@ -702,6 +718,9 @@ async def save_milestone_plan(
                 outcome=milestone_command.outcome,
                 owner_name=milestone_command.owner_name,
                 owner_user_id=milestone_command.owner_user_id,
+                owner_user_ids=[milestone_command.owner_user_id]
+                if milestone_command.owner_user_id
+                else [],
                 planned_start=milestone_command.planned_start,
                 planned_end=milestone_command.planned_end,
                 actual_start=milestone_command.actual_start,
@@ -769,15 +788,16 @@ async def create_baseline_milestones(
         return
     previous_end = start_date
     for position, item in enumerate(plan, start=1):
-        owner_id = item.owner_user_id if item.owner_user_id in allowed_owner_ids else None
+        owner_ids = [owner for owner in item.owner_user_ids if owner in allowed_owner_ids]
         session.add(
             ProjectMilestone(
                 tenant_id=tenant_id,
                 project_id=project.id,
                 position=position,
                 title=item.title.strip(),
-                owner_user_id=owner_id,
-                owner_name=item.owner_name if owner_id else "",
+                owner_user_id=owner_ids[0] if owner_ids else None,
+                owner_user_ids=owner_ids,
+                owner_name=await _owner_names(session, owner_ids, allowed_owner_ids),
                 planned_start=previous_end,
                 planned_end=item.due_date,
                 baseline_planned_end=item.due_date,
@@ -785,7 +805,6 @@ async def create_baseline_milestones(
                 baseline_weight=item.weight,
                 progress=Decimal(0),
                 status="not_started",
-                benefits_start=item.benefits_start,
                 dependency_ids=[],
             )
         )
@@ -861,6 +880,23 @@ async def _owner_name(
     return user.display_name if user else ""
 
 
+async def _owner_names(
+    session: AsyncSession, owner_ids: list[uuid.UUID], allowed: set[uuid.UUID]
+) -> str:
+    """Everyone's names in order, for lists and emails; at most 200 characters."""
+    if not owner_ids:
+        return ""
+    if not set(owner_ids).issubset(allowed):
+        raise ProjectValidationError("Owners must be the project lead or on the project team.")
+    names = dict(
+        (
+            await session.execute(select(User.id, User.display_name).where(User.id.in_(owner_ids)))
+        ).all()
+    )
+    joined = ", ".join(names[owner] for owner in owner_ids if owner in names)
+    return joined if len(joined) <= 200 else f"{joined[:197]}..."
+
+
 async def _weight_total_without(
     session: AsyncSession,
     tenant_id: uuid.UUID,
@@ -882,6 +918,8 @@ def _start_delivery(project: Project) -> None:
 
 
 def _plain(value: object) -> object:
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
     return (
         value.isoformat()
         if isinstance(value, date)
@@ -914,9 +952,14 @@ async def update_milestone(
             if field != "reason" and (getattr(command, field) is not None or field in nullable)
         }
         changes: dict[str, list[object]] = {}
+        # One owner or several: keep owner_user_id (the first) and the list in step.
+        if "owner_user_id" in sent and "owner_user_ids" not in sent:
+            sent["owner_user_ids"] = [sent["owner_user_id"]] if sent["owner_user_id"] else []
+        if "owner_user_ids" in sent:
+            sent["owner_user_ids"] = list(dict.fromkeys(sent["owner_user_ids"]))
+            sent["owner_user_id"] = sent["owner_user_ids"][0] if sent["owner_user_ids"] else None
+            milestone.owner_name = await _owner_names(session, sent["owner_user_ids"], owners)
         for field, value in sent.items():
-            if field == "owner_user_id":
-                milestone.owner_name = await _owner_name(session, value, owners)
             if getattr(milestone, field) != value:
                 changes[field] = [_plain(getattr(milestone, field)), _plain(value)]
                 setattr(milestone, field, value)
@@ -932,6 +975,12 @@ async def update_milestone(
             and milestone.planned_end < milestone.planned_start
         ):
             raise ProjectValidationError("The due date must be on or after the start date.")
+        if (
+            milestone.actual_start
+            and milestone.actual_end
+            and milestone.actual_end < milestone.actual_start
+        ):
+            raise ProjectValidationError("The finish date must be on or after the start date.")
         replanned = [field for field in BASELINE_FIELDS if field in changes]
         if replanned and milestone.baseline_planned_end is not None and not command.reason.strip():
             raise ProjectValidationError(
@@ -955,27 +1004,10 @@ async def update_milestone(
         if milestone.status in ("in_progress", "complete") or milestone.progress > 0:
             milestone.actual_start = milestone.actual_start or today
             _start_delivery(project)
-        if milestone.benefits_start and milestone.status == "complete":
-            await open_benefit_months(
-                session,
-                tenant_id=tenant_id,
-                project=project,
-                idea=idea,
-                start=milestone.actual_end or today,
+        if milestone.status == "complete":
+            await open_benefits_when_implemented(
+                session, tenant_id=tenant_id, project=project, idea=idea, today=today
             )
-        if changes.get("benefits_start") and milestone.benefits_start:
-            others = (
-                await session.scalars(
-                    select(ProjectMilestone).where(
-                        ProjectMilestone.tenant_id == tenant_id,
-                        ProjectMilestone.project_id == project_id,
-                        ProjectMilestone.id != milestone.id,
-                        ProjectMilestone.benefits_start.is_(True),
-                    )
-                )
-            ).all()
-            for other in others:
-                other.benefits_start = False
         if changes:
             record_audit_event(
                 session,
@@ -1021,13 +1053,19 @@ async def add_milestone(
                 ProjectMilestone.tenant_id == tenant_id, ProjectMilestone.project_id == project_id
             )
         )
+        owner_ids = list(
+            dict.fromkeys(
+                command.owner_user_ids or ([command.owner_user_id] if command.owner_user_id else [])
+            )
+        )
         milestone = ProjectMilestone(
             tenant_id=tenant_id,
             project_id=project_id,
             position=int(last or 0) + 1,
             title=command.title.strip(),
-            owner_user_id=command.owner_user_id,
-            owner_name=await _owner_name(session, command.owner_user_id, owners),
+            owner_user_id=owner_ids[0] if owner_ids else None,
+            owner_user_ids=owner_ids,
+            owner_name=await _owner_names(session, owner_ids, owners),
             planned_end=command.planned_end,
             weight=command.weight,
             progress=Decimal(0),
@@ -1261,10 +1299,31 @@ def monthly_plan(annual: Decimal) -> list[Decimal]:
     return [each] * (BENEFIT_MONTHS - 1) + [annual - each * (BENEFIT_MONTHS - 1)]
 
 
+async def open_benefits_when_implemented(
+    session: AsyncSession, *, tenant_id: uuid.UUID, project: Project, idea: Idea, today: date
+) -> None:
+    """When the last milestone completes, the change is implemented: open twelve months of
+    benefit tracking from the month the final milestone finished."""
+    rows = (
+        await session.execute(
+            select(ProjectMilestone.status, ProjectMilestone.actual_end).where(
+                ProjectMilestone.tenant_id == tenant_id,
+                ProjectMilestone.project_id == project.id,
+            )
+        )
+    ).all()
+    if not rows or any(status != "complete" for status, _ in rows):
+        return
+    finished = max((end for _, end in rows if end), default=today)
+    await open_benefit_months(
+        session, tenant_id=tenant_id, project=project, idea=idea, start=finished
+    )
+
+
 async def open_benefit_months(
     session: AsyncSession, *, tenant_id: uuid.UUID, project: Project, idea: Idea, start: date
 ) -> None:
-    """Open twelve months of tracking from the month the benefits milestone completed."""
+    """Open twelve months of tracking from the month the project was implemented."""
     existing = await session.scalar(
         select(func.count(ProjectBenefitMonth.id)).where(
             ProjectBenefitMonth.tenant_id == tenant_id, ProjectBenefitMonth.project_id == project.id

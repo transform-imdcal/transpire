@@ -1,0 +1,3 @@
+.avatar { display: grid; overflow: hidden; width: 2rem; height: 2rem; flex: 0 0 auto; border-radius: 50%; place-items: center; background: var(--panel); color: var(--ink); font-size: var(--tp-text-xs); font-weight: 700; }
+.avatar[data-size="sm"] { width: 1.6rem; height: 1.6rem; font-size: .68rem; }
+.avatar img { width: 100%; height: 100%; object-fit: cover; }

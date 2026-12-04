@@ -13,6 +13,8 @@ try {
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  allowedDevOrigins: ['10.90.194.156'],
 };
+
 
 export default nextConfig;

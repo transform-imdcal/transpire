@@ -75,9 +75,11 @@ from app.domains.ideas.schemas import (
     JoinState,
     ProjectCharterCommand,
     ProjectCharterRecord,
+    TeamPerson,
 )
 from app.domains.identity.access import can_contribute, is_workspace_admin
 from app.domains.identity.models import Membership, MembershipStatus, User
+from app.domains.projects.access import visible_idea_ids
 from app.domains.projects.controllers import (
     assign_project_team,
     create_baseline_milestones,
@@ -158,11 +160,17 @@ def _editable_record(idea: Idea, correction_reason: str | None = None) -> Editab
         estimated_annual_saving=idea.estimated_annual_saving,
         cost_avoidance=idea.cost_avoidance,
         investment_required=idea.investment_required,
+        financial_currency=idea.financial_currency,
     )
 
 
-def _as_usd(value: Decimal | None, rate: Decimal | None) -> Decimal | None:
-    if value is None or rate is None:
+def _as_usd(value: Decimal | None, rate: Decimal | None, currency: str = "INR") -> Decimal | None:
+    """USD equivalent. The stored rate is INR→USD, so other currencies show no conversion."""
+    if value is None:
+        return None
+    if currency == "USD":
+        return value
+    if currency != "INR" or rate is None:
         return None
     return (value * rate).quantize(Decimal("0.01"))
 
@@ -293,6 +301,8 @@ def _validate_required_submission(command: IdeaUpsertCommand) -> None:
         ("title", command.title.strip()),
         ("problem statement", command.problem_statement.strip()),
         ("business case", command.business_case.strip()),
+        ("current state", command.current_state.strip()),
+        ("target state", command.target_state.strip()),
         ("impact", command.impacts),
     ):
         if not value:
@@ -588,14 +598,21 @@ def bank_entry_fields(
         "estimated_annual_saving": idea.estimated_annual_saving if money else None,
         "cost_avoidance": idea.cost_avoidance if money else None,
         "investment_required": idea.investment_required if money else None,
+        "financial_currency": idea.financial_currency,
         "estimated_annual_saving_usd": (
-            _as_usd(idea.estimated_annual_saving, idea.usd_exchange_rate) if money else None
+            _as_usd(idea.estimated_annual_saving, idea.usd_exchange_rate, idea.financial_currency)
+            if money
+            else None
         ),
-        "cost_avoidance_usd": _as_usd(idea.cost_avoidance, idea.usd_exchange_rate)
+        "cost_avoidance_usd": _as_usd(
+            idea.cost_avoidance, idea.usd_exchange_rate, idea.financial_currency
+        )
         if money
         else None,
         "investment_required_usd": (
-            _as_usd(idea.investment_required, idea.usd_exchange_rate) if money else None
+            _as_usd(idea.investment_required, idea.usd_exchange_rate, idea.financial_currency)
+            if money
+            else None
         ),
         "usd_exchange_rate": idea.usd_exchange_rate if money else None,
         "fx_rate_date": idea.fx_rate_date if money else None,
@@ -629,7 +646,10 @@ async def list_idea_bank(tenant_id: uuid.UUID, session: AsyncSession) -> list[Id
         rows = await repository.list_bank(session, tenant_id)
         teams = await team_names_by_idea(session, tenant_id, [row[0].id for row in rows])
         return [
-            IdeaBankEntry(**bank_entry_fields(*row, visibility), team=teams.get(row[0].id, []))
+            IdeaBankEntry(
+                **{**bank_entry_fields(*row, visibility), "status": None},
+                team=teams.get(row[0].id, []),
+            )
             for row in rows
         ]
 
@@ -675,8 +695,39 @@ async def get_idea_summary(
             if is_owner_or_admin
             else []
         )
+        project_id = await session.scalar(
+            select(Project.id).where(Project.tenant_id == tenant_id, Project.idea_id == idea.id)
+        )
+        people = await team_people_for_idea(session, tenant_id, idea)
+        # The decision stamp: approved or rejected, when, and by whom. Only people who manage the
+        # idea see it; the Idea Bank is open to everyone and shows the idea itself, not its review.
+        decision: str | None = None
+        if idea.status in {
+            IdeaStatus.APPROVED,
+            IdeaStatus.CHARTER_IN_PROGRESS,
+            IdeaStatus.CHARTER_SUBMITTED,
+        }:
+            decision = "approved"
+        elif idea.status == IdeaStatus.REJECTED:
+            decision = "rejected"
+        signed = [stage for stage in stages if stage.actioned_at is not None]
+        final = (
+            max(signed, key=lambda stage: stage.actioned_at)
+            if manager and decision and signed
+            else None
+        )
         return IdeaSummaryRecord(
-            **bank_entry_fields(idea, contributor, category, subcategory, process_area, visibility),
+            decision=decision if final else None,
+            decided_at=final.actioned_at if final else None,
+            decided_by=final.assignee_name if final else None,
+            project_id=project_id if manager else None,
+            people=people,
+            **{
+                **bank_entry_fields(
+                    idea, contributor, category, subcategory, process_area, visibility
+                ),
+                "status": idea.status.value if manager else None,
+            },
             team=teams.get(idea.id, []),
             join_state=join_state,
             join_requests=join_requests,
@@ -690,11 +741,16 @@ async def get_idea_summary(
                     stage_order=stage.stage_order,
                 )
                 for stage, status in collapse_steps(stages)
-            ],
-            charter_available=idea.status
+            ]
+            if manager
+            else [],
+            charter_available=manager
+            and idea.status
             in {IdeaStatus.APPROVED, IdeaStatus.CHARTER_IN_PROGRESS, IdeaStatus.CHARTER_SUBMITTED},
-            charter_submitted=idea.status == IdeaStatus.CHARTER_SUBMITTED,
+            charter_submitted=manager and idea.status == IdeaStatus.CHARTER_SUBMITTED,
             can_manage=manager,
+            # Same rule as the attachment endpoints: whoever can open the idea, never a draft.
+            can_view_documents=idea.status != IdeaStatus.DRAFT,
             shows_operational=visibility.operational,
             shows_narrative=visibility.narrative,
             shows_contributor=visibility.contributor,
@@ -904,6 +960,19 @@ async def get_home_workspace(
             )
         ).all()
         my_idea_ids = [idea.id for idea in ideas]
+        project_by_idea = (
+            dict(
+                (
+                    await session.execute(
+                        select(Project.idea_id, Project.id).where(
+                            Project.tenant_id == tenant_id, Project.idea_id.in_(my_idea_ids)
+                        )
+                    )
+                ).all()
+            )
+            if my_idea_ids
+            else {}
+        )
         join_requests = await pending_join_requests(session, tenant_id, idea_ids=my_idea_ids)
         from app.domains.ideas.endorsements import pending_endorsement_requests
 
@@ -921,6 +990,7 @@ async def get_home_workspace(
                     submitted_at=idea.submitted_at,
                     updated_at=idea.updated_at,
                     current_stage=current_stage_by_idea.get(idea.id),
+                    project_id=project_by_idea.get(idea.id),
                     charter_available=idea.status
                     in {
                         IdeaStatus.APPROVED,
@@ -1073,11 +1143,16 @@ async def get_idea_detail(
             estimated_annual_saving=idea.estimated_annual_saving,
             cost_avoidance=idea.cost_avoidance,
             investment_required=idea.investment_required,
+            financial_currency=idea.financial_currency,
             estimated_annual_saving_usd=_as_usd(
-                idea.estimated_annual_saving, idea.usd_exchange_rate
+                idea.estimated_annual_saving, idea.usd_exchange_rate, idea.financial_currency
             ),
-            cost_avoidance_usd=_as_usd(idea.cost_avoidance, idea.usd_exchange_rate),
-            investment_required_usd=_as_usd(idea.investment_required, idea.usd_exchange_rate),
+            cost_avoidance_usd=_as_usd(
+                idea.cost_avoidance, idea.usd_exchange_rate, idea.financial_currency
+            ),
+            investment_required_usd=_as_usd(
+                idea.investment_required, idea.usd_exchange_rate, idea.financial_currency
+            ),
             usd_exchange_rate=idea.usd_exchange_rate,
             fx_rate_date=idea.fx_rate_date,
             approval_stages=[
@@ -1128,7 +1203,7 @@ async def complete_approval(
     )
     session.add(charter)
     await session.flush()
-    await open_project_for_approved_idea(
+    project = await open_project_for_approved_idea(
         session,
         tenant_id=tenant_id,
         idea_id=idea.id,
@@ -1152,8 +1227,8 @@ async def complete_approval(
                     "action_url": tenant_frontend_url(
                         settings,
                         tenant_record.slug if tenant_record else "",
-                        f"/ideas/{idea.id}",
-                        query={"section": "project-charter"},
+                        # The charter has its own page on the project opened at approval.
+                        f"/projects/{project.id}/charter",
                     ),
                     "action_label": "Complete project charter",
                     **preferences_link(settings, tenant_record.slug if tenant_record else ""),
@@ -1458,6 +1533,77 @@ ACTIVE_TEAM_STATUSES = ("invited", "accepted")
 
 class JoinRequestError(Exception):
     """A request to join that cannot be made or decided; the message is safe to show."""
+
+
+async def team_people_for_idea(
+    session: AsyncSession, tenant_id: uuid.UUID, idea: Idea
+) -> list[TeamPerson]:
+    """The owner, then charter team, then project team: people with accounts carry their user
+    id and photo version so the page can show their photo; typed-in names come last."""
+    user_ids: list[uuid.UUID] = [idea.submitter_user_id]
+    typed_names: list[str] = []
+    charter = await session.scalar(
+        select(ProjectCharter).where(
+            ProjectCharter.tenant_id == tenant_id, ProjectCharter.idea_id == idea.id
+        )
+    )
+    if charter is not None and charter.team_membership_ids:
+        user_ids.extend(
+            (
+                await session.scalars(
+                    select(Membership.user_id).where(
+                        Membership.tenant_id == tenant_id,
+                        Membership.id.in_(charter.team_membership_ids),
+                    )
+                )
+            ).all()
+        )
+    elif charter is not None:
+        typed_names.extend(name for name in charter.team_members if name.strip())
+    user_ids.extend(
+        (
+            await session.scalars(
+                select(ProjectTeamMember.user_id)
+                .join(Project, Project.id == ProjectTeamMember.project_id)
+                .where(
+                    Project.tenant_id == tenant_id,
+                    Project.idea_id == idea.id,
+                    ProjectTeamMember.status.in_(ACTIVE_TEAM_STATUSES),
+                )
+                .order_by(ProjectTeamMember.invited_at)
+            )
+        ).all()
+    )
+    ordered = list(dict.fromkeys(user_ids))
+    users = {
+        row.id: row
+        for row in (
+            await session.execute(
+                select(User.id, User.display_name, User.avatar_updated_at).where(
+                    User.id.in_(ordered)
+                )
+            )
+        ).all()
+    }
+    people = [
+        TeamPerson(
+            user_id=user_id,
+            name=users[user_id].display_name,
+            role="owner" if user_id == idea.submitter_user_id else "member",
+            photo_version=int(users[user_id].avatar_updated_at.timestamp())
+            if users[user_id].avatar_updated_at
+            else None,
+        )
+        for user_id in ordered
+        if user_id in users
+    ]
+    known = {person.name for person in people}
+    people.extend(
+        TeamPerson(name=name, role="member")
+        for name in dict.fromkeys(typed_names)
+        if name not in known
+    )
+    return people
 
 
 async def team_names_by_idea(
@@ -1860,7 +2006,11 @@ async def _active_member_user(
 
 
 async def get_charter_workspace(
-    tenant_id: uuid.UUID, user_id: uuid.UUID, project_id: uuid.UUID, session: AsyncSession
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    roles: list[str],
+    project_id: uuid.UUID,
+    session: AsyncSession,
 ) -> CharterWorkspaceRecord:
     """Everything the charter page needs: the charter, the approved idea it builds on, and rights."""
     site = aliased(ConfigurationItem)
@@ -1905,6 +2055,9 @@ async def get_charter_workspace(
             subcategory_name,
             guidance,
         ) = row
+        visible = await visible_idea_ids(session, tenant_id, user_id, roles)
+        if visible is not None and idea.id not in visible:
+            raise IdeaNotFoundError
         return CharterWorkspaceRecord(
             project_id=project.id,
             project_reference=project.reference,
@@ -1934,6 +2087,7 @@ async def get_charter_workspace(
                 estimated_annual_saving=idea.estimated_annual_saving,
                 cost_avoidance=idea.cost_avoidance,
                 investment_required=idea.investment_required,
+                financial_currency=idea.financial_currency,
                 kpi_hint=str((guidance or {}).get("kpi") or ""),
                 suggested_benefit_type=benefit_type_for(
                     idea.estimated_annual_saving, idea.cost_avoidance
@@ -1972,12 +2126,5 @@ def milestone_plan_problems(
     ]
     if outside:
         problems.append(f"Due dates must fall within the charter dates ({', '.join(outside)}).")
-    total = sum((milestone.weight for milestone in plan), Decimal(0))
-    if total != 100:
-        problems.append(f"Weights must total 100% (now {total.normalize():f}%).")
-    starts = sum(1 for milestone in plan if milestone.benefits_start)
-    if benefit_type != "kpi_only" and starts != 1:
-        problems.append("Mark the one milestone after which benefits start.")
-    elif starts > 1:
-        problems.append("Only one milestone can mark when benefits start.")
+    # Benefit tracking opens when every milestone is complete, so no milestone marks it.
     return problems

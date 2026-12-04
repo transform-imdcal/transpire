@@ -124,10 +124,15 @@ class ProjectMilestone(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Ba
     dependency_ids: Mapped[list[uuid.UUID]] = mapped_column(
         ARRAY(UUID(as_uuid=True)), nullable=False, default=list
     )
+    # Everyone responsible; owner_user_id is the first of them and owner_name lists them all.
+    owner_user_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), nullable=False, default=list
+    )
     # What the submitted charter promised. Re-planning changes planned_end/weight and records why;
     # these stay as the baseline so the variance is always visible.
     baseline_planned_end: Mapped[date | None] = mapped_column(Date, nullable=True)
     baseline_weight: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    # Unused since benefit tracking opens when every milestone is complete; kept to avoid a migration.
     benefits_start: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 

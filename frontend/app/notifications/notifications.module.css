@@ -1,8 +1,8 @@
 .loading { display: grid; min-height: 100svh; place-content: center; background: var(--field); color: var(--muted); font-size: var(--tp-text-sm); font-weight: 750; }
 .tableWrap { overflow-x: auto; }
 .tableWrap table { width: 100%; border-collapse: collapse; font-size: var(--tp-text-sm); }
-.tableWrap th { padding: .7rem 1rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--tp-text-xs); font-weight: 650; text-align: left; white-space: nowrap; }
-.tableWrap td { border-top: 1px solid var(--line); padding: 1rem; color: var(--ink); vertical-align: middle; }
+.tableWrap th { padding: .55rem .8rem; border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--tp-text-xs); font-weight: 650; text-align: left; white-space: nowrap; }
+.tableWrap td { border-top: 1px solid var(--line); padding: .6rem .8rem; color: var(--ink); vertical-align: middle; }
 .tableWrap tbody tr:first-child td { border-top: 0; }
 .tableWrap tbody tr:hover td { background: var(--panel); }
 .tableWrap td > strong, .tableWrap td > span:not([data-tone]), .tableWrap td > small { display: block; }
@@ -36,7 +36,7 @@
 
 /* Requests to join your ideas */
 .joinList { margin: 0; padding: 0; list-style: none; }
-.joinList li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; padding: 1rem; }
+.joinList li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.25rem; padding: .65rem .8rem; }
 .joinList li + li { border-top: 1px solid var(--line); }
 .joinList li > div:first-child { min-width: 0; flex: 1 1 22rem; font-size: var(--tp-text-md); line-height: 1.45; }
 .joinList .ideaLink { display: inline; }
