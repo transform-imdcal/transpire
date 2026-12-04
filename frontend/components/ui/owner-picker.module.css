@@ -1,0 +1,8 @@
+.picker { display: flex; min-width: 0; min-height: 2.6rem; flex-wrap: wrap; align-items: center; gap: .3rem; border: 1px solid var(--input-line); border-radius: var(--radius-control); padding: .25rem .3rem; background: var(--input-bg); box-shadow: var(--input-shadow); }
+.picker:focus-within { border-color: var(--blue); }
+.chip { display: inline-flex; max-width: 100%; align-items: center; gap: .2rem; border-radius: var(--radius-pill); padding: .2rem .25rem .2rem .6rem; background: var(--tp-blue-soft); color: var(--blue-deep); font-size: var(--tp-text-xs); font-weight: 650; }
+.chip button { display: grid; width: 1.2rem; height: 1.2rem; cursor: pointer; place-items: center; border: 0; border-radius: 50%; background: transparent; color: inherit; }
+.chip button:hover { background: color-mix(in oklch, var(--blue) 18%, transparent); }
+.add { min-width: 6rem; flex: 1 1 6rem; min-height: 1.9rem; cursor: pointer; border: 0; padding: 0 .3rem; background: transparent; color: var(--muted); font: inherit; font-size: var(--tp-text-sm); }
+.add:focus { outline: none; color: var(--ink); }
+.none { padding: 0 .35rem; color: var(--subtle); font-size: var(--tp-text-sm); }

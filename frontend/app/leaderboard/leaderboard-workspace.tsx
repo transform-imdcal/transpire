@@ -86,7 +86,7 @@ export function LeaderboardWorkspace() {
   const money = board?.shows_savings ?? false;
 
   return (
-    <AdminShell session={session} active="leaderboard" title="Leaderboard" description="The people and sites delivering the most improvement value.">
+    <AdminShell session={session} active="leaderboard" title="Leaderboard">
       <section className={styles.controls} aria-label="Leaderboard period and type">
         <div className={styles.year}>
           <SelectField

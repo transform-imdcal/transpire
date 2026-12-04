@@ -1,0 +1,8 @@
+.case { margin: 0; }
+.row { display: grid; gap: .35rem 2rem; padding: 1rem 0; grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr); }
+.row + .row { border-top: 1px solid var(--line); }
+.row dt { display: grid; align-content: start; gap: .15rem; }
+.row dt strong { color: var(--ink); font-size: var(--tp-text-md); font-weight: 700; }
+.row dt span { color: var(--muted); font-size: var(--tp-text-sm); }
+.row dd { max-width: 72ch; margin: 0; color: var(--ink); font-size: 1.0625rem; line-height: 1.65; white-space: pre-wrap; }
+@media (max-width: 40rem) { .row { grid-template-columns: 1fr; } }

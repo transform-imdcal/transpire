@@ -1,17 +1,18 @@
 "use client";
 
-import { ArrowDown, ArrowUp, CalendarRange, Check, ClipboardList, Flag, List, Plus, Trash2, Undo2, X } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { SidePanel } from "@/components/admin/side-panel";
+import { ArrowDown, ArrowUp, CalendarRange, Check, ClipboardList, List, Plus, Trash2, Undo2, X } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Modal } from "@/components/ui/modal";
+import { OwnerPicker } from "@/components/ui/owner-picker";
 import { apiRequest } from "@/lib/api";
 import styles from "./milestone-board.module.css";
 
 type Task = { id: string; title: string; owner_name: string; owner_user_id: string | null; due_date: string | null; status: string };
 export type BoardMilestone = {
-  id: string; position: number; title: string; owner_name: string; owner_user_id: string | null;
+  id: string; position: number; title: string; owner_name: string; owner_user_id: string | null; owner_user_ids?: string[];
   planned_start: string | null; planned_end: string | null; actual_start: string | null; actual_end: string | null;
   weight: string; progress: string; status: string; completion_criteria: string; evidence: string; actions: Task[];
-  baseline_planned_end?: string | null; baseline_weight?: string | null; benefits_start?: boolean; variance_days?: number | null;
+  baseline_planned_end?: string | null; baseline_weight?: string | null; variance_days?: number | null;
 };
 type Person = { user_id: string; display_name: string };
 export type BoardProject = {
@@ -19,21 +20,22 @@ export type BoardProject = {
   milestones: BoardMilestone[]; can_manage_plan: boolean; owner_candidates: Person[];
 };
 type Toast = { text: string; undo?: () => Promise<void> };
+type SaveState = "idle" | "saving" | "saved" | "error";
 
 const statuses = [
   { value: "not_started", label: "Not started" }, { value: "in_progress", label: "In progress" },
   { value: "blocked", label: "Blocked" }, { value: "complete", label: "Complete" },
 ];
 
-/** Milestones as compact rows. Every change saves on its own; details open in a side panel. */
+/** Milestones as a table with planned and actual dates. A row opens a pop-up where every change saves itself. */
 export function MilestoneBoard<P extends BoardProject>({ project, onChange }: { project: P; onChange: (project: P) => void }) {
   const [view, setView] = useState<"list" | "timeline">("list");
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [completing, setCompleting] = useState<BoardMilestone | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saveState, setSaveState] = useState<SaveState>("idle");
   const editable = project.can_manage_plan;
   const open = project.milestones.find((milestone) => milestone.id === openId) ?? null;
 
@@ -41,85 +43,88 @@ export function MilestoneBoard<P extends BoardProject>({ project, onChange }: { 
 
   /** Send one change; on success the whole project comes back so totals stay right. */
   const send = useCallback(async (method: string, path: string, body?: unknown): Promise<boolean> => {
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setSaveState("saving");
     try {
       const response = await apiRequest(`/projects/${project.id}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) });
       const payload = await response.json().catch(() => null) as P | { detail?: unknown } | null;
       if (!response.ok) throw new Error(typeof (payload as { detail?: unknown } | null)?.detail === "string" ? (payload as { detail: string }).detail : "That change didn't save. Try again.");
       onChange(payload as P);
+      setSaveState("saved");
       return true;
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "That change didn't save. Try again."); return false; }
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "That change didn't save. Try again."); setSaveState("error"); return false; }
     finally { setBusy(false); }
   }, [onChange, project.id]);
 
   const patch = useCallback((milestone: BoardMilestone, changes: Record<string, unknown>, label?: string) => {
-    const before = Object.fromEntries(Object.keys(changes).map((key) => [key, (milestone as unknown as Record<string, unknown>)[key]]));
-    // Status changes also fill progress and dates; Undo puts those back too.
-    if ("status" in changes || "progress" in changes) Object.assign(before, { status: milestone.status, progress: Number(milestone.progress), actual_start: milestone.actual_start, actual_end: milestone.actual_end });
+    const before = Object.fromEntries(Object.keys(changes).filter((key) => key !== "reason").map((key) => [key, (milestone as unknown as Record<string, unknown>)[key]]));
+    // Status changes also fill dates; Undo puts those back too.
+    if ("status" in changes) Object.assign(before, { status: milestone.status, actual_start: milestone.actual_start, actual_end: milestone.actual_end });
     return send("PATCH", `/milestones/${milestone.id}`, changes).then((ok) => {
       if (ok && label) setToast({ text: label, undo: async () => { await send("PATCH", `/milestones/${milestone.id}`, before); setToast({ text: "Change undone" }); } });
       return ok;
     });
   }, [send]);
 
-  const setStatus = (milestone: BoardMilestone, status: string) => {
+  const setStatus = (milestone: BoardMilestone, status: string, quiet = false) => {
     if (status === milestone.status) return;
-    if (status === "complete") { setCompleting(milestone); return; }
-    void patch(milestone, { status }, `"${milestone.title}" is now ${statuses.find((item) => item.value === status)?.label.toLowerCase()}`);
+    void patch(milestone, { status }, quiet ? undefined : `"${milestone.title}" is now ${statuses.find((item) => item.value === status)?.label.toLowerCase()}`);
   };
 
   const completeCount = project.milestones.filter((milestone) => milestone.status === "complete").length;
 
   return <section className={styles.board} aria-labelledby="milestones-heading">
     <header className={styles.head}>
-      <div><h2 id="milestones-heading">Milestones</h2><p>{project.milestones.length ? `${Math.round(Number(project.progress))}% complete · ${completeCount} of ${project.milestones.length} milestones done` : "No milestones yet"}</p></div>
+      <div><h2 id="milestones-heading">Milestones</h2><p>{project.milestones.length ? `${completeCount} of ${project.milestones.length} complete` : "No milestones yet"}</p></div>
       <div className={styles.headActions}>
         <div className={styles.toggle} role="group" aria-label="View">
-          <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}><List size={15} aria-hidden="true" />List</button>
+          <button type="button" aria-pressed={view === "list"} onClick={() => setView("list")}><List size={15} aria-hidden="true" />Table</button>
           <button type="button" aria-pressed={view === "timeline"} onClick={() => setView("timeline")}><CalendarRange size={15} aria-hidden="true" />Timeline</button>
         </div>
         {editable ? <button type="button" className={styles.primary} onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" />Add milestone</button> : null}
       </div>
     </header>
 
-    {error ? <p className={styles.error} role="alert">{error}<button type="button" aria-label="Dismiss" onClick={() => setError("")}><X size={14} /></button></p> : null}
+    {error && !open ? <p className={styles.error} role="alert">{error}<button type="button" aria-label="Dismiss" onClick={() => setError("")}><X size={14} /></button></p> : null}
 
     {!project.milestones.length ? <div className={styles.empty}><ClipboardList size={22} aria-hidden="true" /><p>{editable ? "Add the first milestone to start tracking delivery." : "The project lead hasn't added milestones yet."}</p></div>
-      : view === "list" ? <ol className={styles.list}>
-        {project.milestones.map((milestone) => <MilestoneRow key={milestone.id} milestone={milestone} editable={editable} busy={busy} onOpen={() => setOpenId(milestone.id)} onStatus={(status) => setStatus(milestone, status)} />)}
-      </ol>
+      : view === "list" ? <MilestoneTable milestones={project.milestones} editable={editable} busy={busy} onOpen={setOpenId} onStatus={setStatus} />
       : <Timeline project={project} onOpen={setOpenId} />}
 
-    {open ? <MilestonePanel key={open.id} milestone={open} project={project} editable={editable} busy={busy} onClose={() => setOpenId(null)} onPatch={patch} onSend={send} onStatus={(status) => setStatus(open, status)} /> : null}
-    {adding ? <AddMilestonePanel project={project} busy={busy} onClose={() => setAdding(false)} onAdd={async (body) => { if (await send("POST", "/milestones", body)) { setAdding(false); setToast({ text: `Added "${body.title}"` }); } }} /> : null}
-    {completing ? <CompleteDialog milestone={completing} busy={busy} onClose={() => setCompleting(null)} onConfirm={async (evidence) => { const ok = await patch(completing, { status: "complete", ...(evidence.trim() ? { evidence } : {}) }, `"${completing.title}" is complete`); if (ok) setCompleting(null); }} /> : null}
+    {open ? <MilestoneModal key={open.id} milestone={open} project={project} editable={editable} busy={busy} saveState={saveState} error={error} onClose={() => { setOpenId(null); setError(""); setSaveState("idle"); }} onPatch={patch} onSend={send} onStatus={(status) => setStatus(open, status, true)} /> : null}
+    {adding ? <AddMilestoneModal project={project} busy={busy} onClose={() => setAdding(false)} onAdd={async (body) => { if (await send("POST", "/milestones", body)) { setAdding(false); setToast({ text: `Added "${body.title}"` }); } }} /> : null}
 
     <div className={styles.toastSlot} aria-live="polite">{toast ? <div className={styles.toast}><Check size={16} aria-hidden="true" /><span>{toast.text}</span>{toast.undo ? <button type="button" onClick={() => { const undo = toast.undo; setToast(null); void undo?.(); }}><Undo2 size={14} aria-hidden="true" />Undo</button> : null}</div> : null}</div>
   </section>;
 }
 
-function MilestoneRow({ milestone, editable, busy, onOpen, onStatus }: { milestone: BoardMilestone; editable: boolean; busy: boolean; onOpen: () => void; onStatus: (status: string) => void }) {
-  const progress = Math.round(Number(milestone.progress));
-  const done = milestone.actions.filter((task) => task.status === "complete").length;
-  return <li className={styles.row} data-status={milestone.status}>
-    <button type="button" className={styles.rowMain} onClick={onOpen} aria-label={`Open ${milestone.title}`}>
-      <span className={styles.position} aria-hidden="true">{milestone.status === "complete" ? <Check size={14} /> : milestone.position}</span>
-      <span className={styles.rowText}>
-        <strong>{milestone.title}</strong>
-        <span className={styles.meta}>
-          {milestone.owner_name ? <span>{milestone.owner_name}</span> : <span className={styles.muted}>Unassigned</span>}
-          {milestone.planned_end ? <span>Due {formatDate(milestone.planned_end)}</span> : null}
-          {milestone.actions.length ? <span>{done} of {milestone.actions.length} tasks</span> : null}
-          {milestone.benefits_start ? <span className={styles.badge} data-tone="success">Benefits start</span> : null}
-          <Variance days={milestone.variance_days} />
-        </span>
-        <span className={styles.progress}><span className={styles.bar} aria-hidden="true"><i style={{ width: `${progress}%` }} /></span><span>{progress}%</span></span>
-      </span>
-    </button>
-    <div className={styles.rowStatus}>
-      {editable ? <StatusSelect value={milestone.status} disabled={busy} label={`Status of ${milestone.title}`} onChange={onStatus} /> : <span className={styles.statusPill} data-status={milestone.status}>{statuses.find((item) => item.value === milestone.status)?.label ?? milestone.status}</span>}
-    </div>
-  </li>;
+function MilestoneTable({ milestones, editable, busy, onOpen, onStatus }: { milestones: BoardMilestone[]; editable: boolean; busy: boolean; onOpen: (id: string) => void; onStatus: (milestone: BoardMilestone, status: string) => void }) {
+  return <div className={styles.tableWrap}>
+    <table className={styles.table}>
+      <thead><tr>
+        <th scope="col">#</th><th scope="col">Milestone</th>
+        <th scope="col">Planned start</th><th scope="col">Planned end</th>
+        <th scope="col">Actual start</th><th scope="col">Actual end</th>
+        <th scope="col">Status</th>
+      </tr></thead>
+      <tbody>{milestones.map((milestone) => {
+        const done = milestone.actions.filter((task) => task.status === "complete").length;
+        return <tr key={milestone.id} data-status={milestone.status} onClick={() => onOpen(milestone.id)}>
+          <td className={styles.num}><span className={styles.position}>{milestone.status === "complete" ? <Check size={13} aria-hidden="true" /> : milestone.position}</span></td>
+          <th scope="row">
+            <button type="button" className={styles.rowLink} onClick={(event) => { event.stopPropagation(); onOpen(milestone.id); }}>{milestone.title}</button>
+            <small>{[milestone.owner_name || "Unassigned", milestone.actions.length ? `${done} of ${milestone.actions.length} tasks` : null].filter(Boolean).join(" · ")}</small>
+          </th>
+          <td data-label="Planned start">{formatShort(milestone.planned_start)}</td>
+          <td data-label="Planned end">{formatShort(milestone.planned_end)}<Variance days={milestone.variance_days} /></td>
+          <td data-label="Actual start">{formatShort(milestone.actual_start)}</td>
+          <td data-label="Actual end">{formatShort(milestone.actual_end)}</td>
+          <td data-label="Status" onClick={(event) => event.stopPropagation()}>
+            {editable ? <StatusSelect value={milestone.status} disabled={busy} label={`Status of ${milestone.title}`} onChange={(status) => onStatus(milestone, status)} /> : <span className={styles.statusPill} data-status={milestone.status}>{statuses.find((item) => item.value === milestone.status)?.label ?? milestone.status}</span>}
+          </td>
+        </tr>;
+      })}</tbody>
+    </table>
+  </div>;
 }
 
 function StatusSelect({ value, label, disabled, onChange }: { value: string; label: string; disabled: boolean; onChange: (value: string) => void }) {
@@ -130,47 +135,113 @@ function StatusSelect({ value, label, disabled, onChange }: { value: string; lab
 
 function Variance({ days }: { days?: number | null }) {
   if (!days) return null;
-  return <span className={styles.badge} data-tone={days > 0 ? "warning" : "success"} title="Compared with the submitted charter">{days > 0 ? `${days} days later than charter` : `${Math.abs(days)} days earlier than charter`}</span>;
+  return <span className={styles.variance} data-tone={days > 0 ? "warning" : "success"} title="Compared with the submitted charter">{days > 0 ? `+${days} d` : `−${Math.abs(days)} d`}</span>;
 }
 
-/* ---------- Side panel for one milestone ---------- */
+/** Keeps a field's local value and saves it a moment after typing stops (or straight away). */
+function useAutosave<T>(initial: T, save: (value: T) => void, delay = 800) {
+  const [value, setValue] = useState(initial);
+  const saved = useRef(initial);
+  const timer = useRef<number | null>(null);
+  const saveRef = useRef(save);
+  useEffect(() => { saveRef.current = save; }, [save]);
+  const commit = useCallback((next: T) => {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = null;
+    if (next === saved.current) return;
+    saved.current = next;
+    saveRef.current(next);
+  }, []);
+  const change = useCallback((next: T, now = false) => {
+    setValue(next);
+    if (timer.current) window.clearTimeout(timer.current);
+    if (now) commit(next);
+    else timer.current = window.setTimeout(() => commit(next), delay);
+  }, [commit, delay]);
+  // Save anything still pending when the pop-up closes.
+  const latest = useRef(value);
+  useEffect(() => { latest.current = value; }, [value]);
+  useEffect(() => () => { if (timer.current) { window.clearTimeout(timer.current); if (latest.current !== saved.current) saveRef.current(latest.current); } }, []);
+  return [value, change, () => commit(latest.current)] as const;
+}
 
-function MilestonePanel({ milestone, project, editable, busy, onClose, onPatch, onSend, onStatus }: {
-  milestone: BoardMilestone; project: BoardProject; editable: boolean; busy: boolean; onClose: () => void;
+/* ---------- Pop-up for one milestone: every field saves on its own ---------- */
+
+function MilestoneModal({ milestone, project, editable, busy, saveState, error, onClose, onPatch, onSend, onStatus }: {
+  milestone: BoardMilestone; project: BoardProject; editable: boolean; busy: boolean; saveState: SaveState; error: string; onClose: () => void;
   onPatch: (milestone: BoardMilestone, changes: Record<string, unknown>, label?: string) => Promise<boolean>;
   onSend: (method: string, path: string, body?: unknown) => Promise<boolean>; onStatus: (status: string) => void;
 }) {
   const baselined = Boolean(milestone.baseline_planned_end);
-  const [plan, setPlan] = useState({ title: milestone.title, planned_end: milestone.planned_end ?? "", weight: String(Number(milestone.weight)) });
+  const save = useCallback((field: string) => (value: string) => { void onPatch(milestone, { [field]: value === "" && field !== "completion_criteria" && field !== "evidence" ? null : value }); }, [milestone, onPatch]);
+  const [plannedStart, setPlannedStart] = useAutosave(milestone.planned_start ?? "", save("planned_start"), 0);
+  const [actualStart, setActualStart] = useAutosave(milestone.actual_start ?? "", save("actual_start"), 0);
+  const [actualEnd, setActualEnd] = useAutosave(milestone.actual_end ?? "", save("actual_end"), 0);
+  const [criteria, setCriteria, flushCriteria] = useAutosave(milestone.completion_criteria, save("completion_criteria"));
+  const [evidence, setEvidence, flushEvidence] = useAutosave(milestone.evidence, save("evidence"));
+
+  // Title and planned end are part of the charter baseline: after the charter is submitted a change
+  // needs a reason, so they save once one is given.
+  const [plan, setPlan] = useState({ title: milestone.title, planned_end: milestone.planned_end ?? "" });
   const [reason, setReason] = useState("");
+  const planChanged = plan.title.trim() !== milestone.title || (plan.planned_end || null) !== milestone.planned_end;
+  const planReady = planChanged && plan.title.trim() && (!baselined || reason.trim());
+  const planTimer = useRef<number | null>(null);
+  useEffect(() => {
+    if (!planReady || !editable) return;
+    planTimer.current = window.setTimeout(() => {
+      const changes: Record<string, unknown> = {};
+      if (plan.title.trim() !== milestone.title) changes.title = plan.title.trim();
+      if ((plan.planned_end || null) !== milestone.planned_end) changes.planned_end = plan.planned_end || null;
+      void onPatch(milestone, { ...changes, reason: reason.trim() }).then((ok) => { if (ok) setReason(""); });
+    }, 900);
+    return () => { if (planTimer.current) window.clearTimeout(planTimer.current); };
+  }, [planReady, plan, reason, editable, milestone, onPatch]);
+
   const [removing, setRemoving] = useState(false);
   const [newTask, setNewTask] = useState("");
-  const planChanged = plan.title.trim() !== milestone.title || (plan.planned_end || null) !== milestone.planned_end || Number(plan.weight) !== Number(milestone.weight);
-  const progress = Math.round(Number(milestone.progress));
   const reasonId = useId();
+  const status = saveState === "saving" || busy ? "Saving…" : saveState === "error" ? "Not saved" : planChanged && baselined && !reason.trim() ? "Waiting for a reason" : saveState === "saved" ? "All changes saved" : editable ? "Changes save automatically" : "";
 
-  const savePlan = async () => {
-    const changes: Record<string, unknown> = {};
-    if (plan.title.trim() !== milestone.title) changes.title = plan.title.trim();
-    if ((plan.planned_end || null) !== milestone.planned_end) changes.planned_end = plan.planned_end || null;
-    if (Number(plan.weight) !== Number(milestone.weight)) changes.weight = Number(plan.weight);
-    if (await onPatch(milestone, { ...changes, reason }, baselined ? "Plan change recorded" : "Saved")) setReason("");
-  };
-  const saveField = (field: string, value: unknown, current: unknown) => { if ((value ?? null) !== (current ?? null)) void onPatch(milestone, { [field]: value }, "Saved"); };
-
-  return <SidePanel open title={milestone.title} description={baselined ? `Charter baseline: due ${formatDate(milestone.baseline_planned_end ?? null)} · ${Number(milestone.baseline_weight ?? milestone.weight)}% weight` : "Added after the charter was submitted"} onClose={onClose}>
+  return <Modal
+    title={editable ? <input className={styles.titleInput} value={plan.title} maxLength={200} aria-label="Milestone name" onChange={(event) => setPlan({ ...plan, title: event.target.value })} /> : milestone.title}
+    subtitle={baselined ? `In the charter: due ${formatDate(milestone.baseline_planned_end ?? null)}` : "Added after the charter was submitted"}
+    status={<span className={styles.saveState} data-state={saveState === "error" ? "error" : undefined}>{status}</span>}
+    onClose={() => { flushCriteria(); flushEvidence(); onClose(); }}
+    footer={editable ? <>
+      <div className={styles.arrange}>
+        <button type="button" className={styles.secondary} disabled={busy || milestone.position === 1} onClick={() => void onSend("POST", `/milestones/${milestone.id}/move`, { direction: "up" })}><ArrowUp size={15} aria-hidden="true" />Move up</button>
+        <button type="button" className={styles.secondary} disabled={busy || milestone.position === project.milestones.length} onClick={() => void onSend("POST", `/milestones/${milestone.id}/move`, { direction: "down" })}><ArrowDown size={15} aria-hidden="true" />Move down</button>
+      </div>
+      <button type="button" className={styles.danger} disabled={busy} onClick={() => setRemoving(true)}><Trash2 size={15} aria-hidden="true" />Remove</button>
+    </> : undefined}
+  >
     <div className={styles.panel}>
-      <PanelSection title="Progress">
-        <div className={styles.quickRow}>
-          {editable ? <StatusSelect value={milestone.status} disabled={busy} label="Status" onChange={onStatus} /> : null}
-          <div className={styles.quick} role="group" aria-label="Progress">
-            {[0, 25, 50, 75, 100].map((value) => <button key={value} type="button" disabled={!editable || busy} aria-pressed={progress === value} onClick={() => void onPatch(milestone, { progress: value }, `Progress set to ${value}%`)}>{value}%</button>)}
-          </div>
-        </div>
-        <span className={styles.progress}><span className={styles.bar} aria-hidden="true"><i style={{ width: `${progress}%` }} /></span><span>{progress}%</span></span>
-      </PanelSection>
+      {error ? <p className={styles.error} role="alert">{error}</p> : null}
+      {removing ? <RemoveConfirm baselined={baselined} busy={busy} onCancel={() => setRemoving(false)} onConfirm={async (why) => { if (await onSend("DELETE", `/milestones/${milestone.id}?reason=${encodeURIComponent(why)}`)) onClose(); }} /> : null}
 
-      <PanelSection title="Tasks" hint={milestone.actions.length ? `${milestone.actions.filter((task) => task.status === "complete").length} of ${milestone.actions.length} done` : undefined}>
+      <div className={styles.two}>
+        <label className={styles.field}><span>Status</span>{editable ? <StatusSelect value={milestone.status} disabled={busy} label="Status" onChange={onStatus} /> : <span className={styles.statusPill} data-status={milestone.status}>{statuses.find((item) => item.value === milestone.status)?.label}</span>}</label>
+        <div className={styles.field}><span>Owners</span>
+          <OwnerPicker label="Milestone owners" people={project.owner_candidates} value={milestone.owner_user_ids?.length ? milestone.owner_user_ids : milestone.owner_user_id ? [milestone.owner_user_id] : []} disabled={!editable || busy} onChange={(ids) => void onPatch(milestone, { owner_user_ids: ids })} />
+        </div>
+      </div>
+
+      <fieldset className={styles.dates}>
+        <legend>Dates</legend>
+        <label className={styles.field}><span>Planned start</span><input type="date" value={plannedStart} max={plan.planned_end || undefined} disabled={!editable} onChange={(event) => setPlannedStart(event.target.value, true)} /></label>
+        <label className={styles.field}><span>Planned end</span><input type="date" value={plan.planned_end} min={plannedStart || undefined} disabled={!editable} onChange={(event) => setPlan({ ...plan, planned_end: event.target.value })} /></label>
+        <label className={styles.field}><span>Actual start</span><input type="date" value={actualStart} max={actualEnd || undefined} disabled={!editable} onChange={(event) => setActualStart(event.target.value, true)} /></label>
+        <label className={styles.field}><span>Actual end</span><input type="date" value={actualEnd} min={actualStart || undefined} disabled={!editable} onChange={(event) => setActualEnd(event.target.value, true)} /></label>
+      </fieldset>
+
+      {planChanged && baselined && editable ? <label className={styles.field} htmlFor={reasonId}><span>Why did the plan change?</span><textarea id={reasonId} rows={2} maxLength={500} value={reason} placeholder="Supplier delivery moved by two weeks." onChange={(event) => setReason(event.target.value)} /><small className={styles.muted}>This milestone is in the submitted charter, so the change saves once you give a reason.</small></label> : null}
+
+      <label className={styles.field}><span>Done when</span><textarea rows={2} value={criteria} disabled={!editable} maxLength={2000} placeholder="Pre-heater runs at target temperature for two weeks." onChange={(event) => setCriteria(event.target.value)} onBlur={flushCriteria} /></label>
+      <label className={styles.field}><span>Evidence</span><textarea rows={2} value={evidence} disabled={!editable} maxLength={4000} placeholder="Trial log, photos, or a document reference." onChange={(event) => setEvidence(event.target.value)} onBlur={flushEvidence} /></label>
+
+      <section className={styles.panelSection}>
+        <header><h3>Tasks</h3>{milestone.actions.length ? <span>{milestone.actions.filter((task) => task.status === "complete").length} of {milestone.actions.length} done</span> : null}</header>
         <ul className={styles.tasks}>
           {milestone.actions.map((task) => <li key={task.id} data-done={task.status === "complete"}>
             <label><input type="checkbox" checked={task.status === "complete"} disabled={!editable || busy} onChange={(event) => void onSend("PATCH", `/milestones/${milestone.id}/tasks/${task.id}`, { status: event.target.checked ? "complete" : "not_started" })} /><span>{task.title}</span></label>
@@ -182,47 +253,9 @@ function MilestonePanel({ milestone, project, editable, busy, onClose, onPatch, 
           <input value={newTask} maxLength={500} placeholder="Add a task and press Enter" aria-label="New task" onChange={(event) => setNewTask(event.target.value)} />
           <button type="submit" disabled={busy || !newTask.trim()}><Plus size={15} aria-hidden="true" />Add</button>
         </form> : milestone.actions.length ? null : <p className={styles.muted}>No tasks yet.</p>}
-      </PanelSection>
-
-      <PanelSection title="Plan" hint={baselined ? "Changes here are compared with the charter. Say why they changed." : undefined}>
-        <label className={styles.field}><span>Milestone</span><input value={plan.title} disabled={!editable} maxLength={200} onChange={(event) => setPlan({ ...plan, title: event.target.value })} /></label>
-        <div className={styles.two}>
-          <label className={styles.field}><span>Due date</span><input type="date" value={plan.planned_end} disabled={!editable} onChange={(event) => setPlan({ ...plan, planned_end: event.target.value })} /></label>
-          <label className={styles.field}><span>Weight (%)</span><input type="number" min="0" max="100" step="5" value={plan.weight} disabled={!editable} onChange={(event) => setPlan({ ...plan, weight: event.target.value })} /></label>
-        </div>
-        {planChanged ? <div className={styles.reason}>
-          {baselined ? <label className={styles.field} htmlFor={reasonId}><span>Why is the plan changing?</span><textarea id={reasonId} rows={2} maxLength={500} value={reason} placeholder="Supplier delivery moved by two weeks." onChange={(event) => setReason(event.target.value)} /></label> : null}
-          <div><button type="button" className={styles.primary} disabled={busy || !plan.title.trim() || (baselined && !reason.trim())} onClick={() => void savePlan()}>Save plan change</button><button type="button" className={styles.secondary} onClick={() => { setPlan({ title: milestone.title, planned_end: milestone.planned_end ?? "", weight: String(Number(milestone.weight)) }); setReason(""); }}>Cancel</button></div>
-        </div> : null}
-        <label className={styles.field}><span>Owner</span>
-          <select value={milestone.owner_user_id ?? ""} disabled={!editable || busy} onChange={(event) => void onPatch(milestone, { owner_user_id: event.target.value || null }, "Owner updated")}>
-            <option value="">Unassigned</option>
-            {project.owner_candidates.map((person) => <option key={person.user_id} value={person.user_id}>{person.display_name}</option>)}
-          </select>
-        </label>
-        <label className={styles.check}><input type="checkbox" checked={Boolean(milestone.benefits_start)} disabled={!editable || busy} onChange={(event) => void onPatch(milestone, { benefits_start: event.target.checked }, event.target.checked ? "Benefits now start after this milestone" : "Saved")} />Benefits start after this milestone</label>
-      </PanelSection>
-
-      <PanelSection title="Dates and evidence">
-        <div className={styles.two}>
-          <label className={styles.field}><span>Started</span><input type="date" defaultValue={milestone.actual_start ?? ""} disabled={!editable} onBlur={(event) => saveField("actual_start", event.target.value || null, milestone.actual_start)} /></label>
-          <label className={styles.field}><span>Finished</span><input type="date" defaultValue={milestone.actual_end ?? ""} disabled={!editable} onBlur={(event) => saveField("actual_end", event.target.value || null, milestone.actual_end)} /></label>
-        </div>
-        <label className={styles.field}><span>Done when</span><textarea rows={2} defaultValue={milestone.completion_criteria} disabled={!editable} maxLength={2000} placeholder="Pre-heater runs at target temperature for two weeks." onBlur={(event) => saveField("completion_criteria", event.target.value, milestone.completion_criteria)} /></label>
-        <label className={styles.field}><span>Evidence</span><textarea rows={2} defaultValue={milestone.evidence} disabled={!editable} maxLength={4000} placeholder="Trial log, photos, or a document reference." onBlur={(event) => saveField("evidence", event.target.value, milestone.evidence)} /></label>
-        {editable ? <p className={styles.muted}>Dates and text save when you leave the field.</p> : null}
-      </PanelSection>
-
-      {editable ? <PanelSection title="Arrange">
-        <div className={styles.arrange}>
-          <button type="button" className={styles.secondary} disabled={busy || milestone.position === 1} onClick={() => void onSend("POST", `/milestones/${milestone.id}/move`, { direction: "up" })}><ArrowUp size={15} aria-hidden="true" />Move up</button>
-          <button type="button" className={styles.secondary} disabled={busy || milestone.position === project.milestones.length} onClick={() => void onSend("POST", `/milestones/${milestone.id}/move`, { direction: "down" })}><ArrowDown size={15} aria-hidden="true" />Move down</button>
-          <button type="button" className={styles.danger} disabled={busy} onClick={() => setRemoving(true)}><Trash2 size={15} aria-hidden="true" />Remove</button>
-        </div>
-        {removing ? <RemoveConfirm baselined={baselined} busy={busy} onCancel={() => setRemoving(false)} onConfirm={async (why) => { if (await onSend("DELETE", `/milestones/${milestone.id}?reason=${encodeURIComponent(why)}`)) onClose(); }} /> : null}
-      </PanelSection> : null}
+      </section>
     </div>
-  </SidePanel>;
+  </Modal>;
 }
 
 function RemoveConfirm({ baselined, busy, onCancel, onConfirm }: { baselined: boolean; busy: boolean; onCancel: () => void; onConfirm: (reason: string) => void }) {
@@ -234,37 +267,24 @@ function RemoveConfirm({ baselined, busy, onCancel, onConfirm }: { baselined: bo
   </div>;
 }
 
-function AddMilestonePanel({ project, busy, onClose, onAdd }: { project: BoardProject; busy: boolean; onClose: () => void; onAdd: (body: { title: string; owner_user_id: string | null; planned_end: string | null; weight: number; reason: string }) => void }) {
-  const [form, setForm] = useState({ title: "", owner_user_id: "", planned_end: "", weight: "0", reason: "" });
+function AddMilestoneModal({ project, busy, onClose, onAdd }: { project: BoardProject; busy: boolean; onClose: () => void; onAdd: (body: { title: string; owner_user_ids: string[]; planned_end: string | null; reason: string }) => void }) {
+  const [form, setForm] = useState({ title: "", owner_user_ids: [] as string[], planned_end: "", reason: "" });
   const afterBaseline = project.baseline_version >= 1;
-  const total = project.milestones.reduce((sum, milestone) => sum + Number(milestone.weight), 0);
-  return <SidePanel open title="Add a milestone" description={afterBaseline ? "The charter is locked, so this is recorded as a plan change." : undefined} onClose={onClose}>
-    <form className={styles.panel} onSubmit={(event) => { event.preventDefault(); onAdd({ title: form.title.trim(), owner_user_id: form.owner_user_id || null, planned_end: form.planned_end || null, weight: Number(form.weight || 0), reason: form.reason.trim() }); }}>
-      <label className={styles.field}><span>Milestone</span><input value={form.title} maxLength={200} required placeholder="What will be true when this is done?" onChange={(event) => setForm({ ...form, title: event.target.value })} /></label>
-      <label className={styles.field}><span>Owner</span><select value={form.owner_user_id} onChange={(event) => setForm({ ...form, owner_user_id: event.target.value })}><option value="">Unassigned</option>{project.owner_candidates.map((person) => <option key={person.user_id} value={person.user_id}>{person.display_name}</option>)}</select></label>
+  const ready = form.title.trim() && (!afterBaseline || form.reason.trim());
+  return <Modal title="Add a milestone" subtitle={afterBaseline ? "The charter is locked, so this is recorded as a plan change." : undefined} onClose={onClose}
+    footer={<><button type="button" className={styles.secondary} onClick={onClose}>Cancel</button><button type="submit" form="add-milestone" className={styles.primary} disabled={busy || !ready}><Plus size={16} aria-hidden="true" />Add milestone</button></>}>
+    <form id="add-milestone" className={styles.panel} onSubmit={(event) => { event.preventDefault(); if (ready) onAdd({ title: form.title.trim(), owner_user_ids: form.owner_user_ids, planned_end: form.planned_end || null, reason: form.reason.trim() }); }}>
+      <label className={styles.field}><span>Milestone</span><input data-autofocus value={form.title} maxLength={200} required placeholder="What will be true when this is done?" onChange={(event) => setForm({ ...form, title: event.target.value })} /></label>
       <div className={styles.two}>
-        <label className={styles.field}><span>Due date</span><input type="date" value={form.planned_end} onChange={(event) => setForm({ ...form, planned_end: event.target.value })} /></label>
-        <label className={styles.field}><span>Weight (%)</span><input type="number" min="0" max={100 - total} step="5" value={form.weight} onChange={(event) => setForm({ ...form, weight: event.target.value })} /><small className={styles.muted}>{100 - total}% of the plan is unweighted.</small></label>
+        <div className={styles.field}><span>Owners</span><OwnerPicker label="New milestone owners" people={project.owner_candidates} value={form.owner_user_ids} onChange={(ids) => setForm({ ...form, owner_user_ids: ids })} /></div>
+        <label className={styles.field}><span>Planned end</span><input type="date" value={form.planned_end} min={project.start_date ?? undefined} onChange={(event) => setForm({ ...form, planned_end: event.target.value })} /></label>
       </div>
       {afterBaseline ? <label className={styles.field}><span>Why add it?</span><textarea rows={2} maxLength={500} required value={form.reason} placeholder="Commissioning needs a separate safety sign-off." onChange={(event) => setForm({ ...form, reason: event.target.value })} /></label> : null}
-      <div className={styles.arrange}><button type="submit" className={styles.primary} disabled={busy || !form.title.trim() || (afterBaseline && !form.reason.trim())}><Plus size={16} aria-hidden="true" />Add milestone</button><button type="button" className={styles.secondary} onClick={onClose}>Cancel</button></div>
     </form>
-  </SidePanel>;
+  </Modal>;
 }
 
-function CompleteDialog({ milestone, busy, onClose, onConfirm }: { milestone: BoardMilestone; busy: boolean; onClose: () => void; onConfirm: (evidence: string) => void }) {
-  const [evidence, setEvidence] = useState(milestone.evidence);
-  return <SidePanel open title={`Complete "${milestone.title}"`} description="Progress will be set to 100% and today recorded as the finish date." onClose={onClose}>
-    <form className={styles.panel} onSubmit={(event) => { event.preventDefault(); onConfirm(evidence); }}>
-      <label className={styles.field}><span>Evidence <em className={styles.muted}>Optional</em></span><textarea rows={3} maxLength={4000} value={evidence} placeholder="Trial log, photos, or a document reference." onChange={(event) => setEvidence(event.target.value)} /></label>
-      <div className={styles.arrange}><button type="submit" className={styles.primary} disabled={busy}><Check size={16} aria-hidden="true" />Mark complete</button><button type="button" className={styles.secondary} onClick={onClose}>Cancel</button></div>
-    </form>
-  </SidePanel>;
-}
-
-function PanelSection({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
-  return <section className={styles.panelSection}><header><h3>{title}</h3>{hint ? <span>{hint}</span> : null}</header>{children}</section>;
-}
+function formatShort(value: string | null) { return value ? new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "2-digit" }).format(new Date(`${value.slice(0, 10)}T00:00:00`)) : <span className={styles.dash}>—</span>; }
 
 /* ---------- Timeline ---------- */
 
@@ -288,11 +308,10 @@ function Timeline({ project, onOpen }: { project: BoardProject; onOpen: (id: str
         <span className={styles.track}>
           <i className={styles.span} data-status={milestone.status} style={{ left: `${startAt}%`, width: `${Math.max(1.5, endAt - startAt)}%` }} />
           {baselineAt !== null && baselineAt !== endAt ? <i className={styles.baseline} style={{ left: `${baselineAt}%` }} title={`Charter due ${formatDate(milestone.baseline_planned_end ?? null)}`} /> : null}
-          {milestone.benefits_start ? <Flag className={styles.flag} size={13} style={{ left: `${endAt}%` }} aria-label="Benefits start" /> : null}
         </span>
       </button>;
     })}
-    <p className={styles.legend}><i className={styles.legendBar} />Planned<i className={styles.legendBaseline} />Charter due date<Flag size={12} aria-hidden="true" />Benefits start</p>
+    <p className={styles.legend}><i className={styles.legendBar} />Planned<i className={styles.legendBaseline} />Charter due date</p>
   </div>;
 }
 

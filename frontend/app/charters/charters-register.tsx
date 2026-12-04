@@ -98,7 +98,7 @@ export function ChartersRegister() {
   const isEmpty = !loadingCharters && !error && charters.length === 0;
 
   return (
-    <AdminShell session={session} active="charters" title="Charters" description="Every project charter in the workspace: who owns it, where it stands, and a direct way in.">
+    <AdminShell session={session} active="charters" title="Charters">
       {error ? (
         <div className={projectStyles.error} role="alert">
           <span>{error}</span>

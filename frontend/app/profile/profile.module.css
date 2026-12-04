@@ -1,5 +1,5 @@
 .loading { display: grid; min-height: 100svh; background: var(--field); color: var(--muted); font-size: var(--tp-text-sm); font-weight: 720; place-items: center; }
-.layout { display: grid; align-items: start; gap: 1.5rem; grid-template-columns: minmax(0, 1.1fr) minmax(22rem, .9fr); }
+.layout { display: grid; align-items: start; gap: 1.25rem; grid-template-columns: minmax(0, 1fr); }
 .stack { min-width: 0; }
 .identity { display: grid; gap: 1.25rem; }
 .profileHeader { display: flex; align-items: center; gap: 1rem; }

@@ -44,8 +44,14 @@ def _first_name(name: str) -> str:
     return name.split(" ")[0] if name else "there"
 
 
-def _money(value: Decimal | None) -> str:
-    return f"₹{value:,.0f}" if value is not None else "Not estimated"
+_SYMBOLS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "CNY": "¥"}
+
+
+def _money(value: Decimal | None, currency: str = "INR") -> str:
+    if value is None:
+        return "Not estimated"
+    symbol = _SYMBOLS.get(currency)
+    return f"{symbol}{value:,.0f}" if symbol else f"{currency} {value:,.0f}"
 
 
 async def _context(
@@ -63,7 +69,7 @@ async def _context(
             "idea_title": idea.title,
             "submitter_name": submitter.display_name if submitter else "A colleague",
             "problem_statement": idea.problem_statement or "Not provided",
-            "estimated_saving": _money(idea.estimated_annual_saving),
+            "estimated_saving": _money(idea.estimated_annual_saving, idea.financial_currency),
             "action_url": tenant_frontend_url(
                 settings, tenant.slug, f"/ideas/{idea.id}", query={"section": "approval"}
             ),

@@ -108,7 +108,6 @@ export function ProjectsPortfolio() {
       session={session}
       active="projects"
       title="Projects"
-      description="Track implementation, benefits and completion across the organisation."
     >
       {error ? (
         <div className={styles.error} role="alert">
@@ -253,11 +252,10 @@ export function ProjectsPortfolio() {
                           <span className={styles.bar} data-tone={healthTone(project.health)} aria-hidden="true">
                             <span style={{ width: `${progress}%` }} />
                           </span>
-                          <strong>{Number(project.progress).toFixed(0)}%</strong>
                         </div>
                         <small>
                           {project.milestone_count
-                            ? `${project.milestone_count} milestone${project.milestone_count === 1 ? "" : "s"}`
+                            ? `${Math.round((progress / 100) * project.milestone_count)} of ${project.milestone_count} complete`
                             : "Plan not created"}
                         </small>
                       </td>

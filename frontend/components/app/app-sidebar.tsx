@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowLeft, Bell, ChevronsUpDown, Compass, FileClock, FileText, FolderKanban, Home, Inbox, ListFilter, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Settings2, Sun, Trophy, X } from "lucide-react";
+import { ArrowLeft, Bell, ChevronsUpDown, Compass, FileClock, FileText, FolderKanban, Home, Inbox, ListFilter, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Settings2, Trophy, X } from "lucide-react";
 import Image from "next/image";
 import { BetaTag } from "@/components/ui/beta-tag";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { TenantLink as Link } from "@/components/app/tenant-link";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
 import { apiRequest, type SessionIdentity } from "@/lib/api";
@@ -13,31 +13,52 @@ import { GuidedTour, startTour, useTour } from "@/components/ui/guided-tour";
 import { platformTourSteps, PLATFORM_TOUR_VERSION } from "./platform-tour";
 import { useApprovalCount } from "./use-approval-count";
 import { ProfileAvatar } from "./profile-avatar";
-import { setTheme, useTheme } from "@/lib/theme";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import styles from "./app-sidebar.module.css";
 
 export type AppRoute = "home" | "submit" | "ideas" | "charters" | "projects" | "leaderboard" | "profile" | "notifications" | AdminRoute;
 
 type Workspace = { id: string; slug: string; name: string };
 
-const sidebarEvent = "transpire-sidebar-change";
+/**
+ * Collapse state lives for the page load: every fresh load opens the menu, and once someone picks a
+ * destination it folds to icons so the page gets the room. The toggle button reopens it.
+ */
+let navCollapsed = false;
 
-function subscribe(callback: () => void) {
-  window.addEventListener(sidebarEvent, callback);
-  return () => window.removeEventListener(sidebarEvent, callback);
-}
+type Tip = { label: string; top: number; left: number };
 
-const getCollapsed = () => document.documentElement.dataset.sidebar === "collapsed";
-
+/**
+ * Application navigation: a labelled sidebar that opens with every page load on desktop. Choosing a
+ * destination folds it to icons; the toggle button opens it again. Below 64rem it becomes a drawer
+ * behind a top bar.
+ */
 export function AppSidebar({ session, active }: { session: SessionIdentity; active: AppRoute }) {
-  const collapsed = useSyncExternalStore(subscribe, getCollapsed, () => false);
   const approvalCount = useApprovalCount();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsed, setCollapsedState] = useState(navCollapsed);
+  const [tip, setTip] = useState<Tip | null>(null);
+  const setCollapsed = (next: boolean) => { navCollapsed = next; setCollapsedState(next); setTip(null); };
   const closeButton = useRef<HTMLButtonElement>(null);
   const adminMode = isAdminRoute(active);
   const adminHref = adminHome(session);
+  const contributor = canContribute(session.roles);
   // The submit form runs its own tour, so the platform tour never opens on top of it.
   const tour = useTour("platform", PLATFORM_TOUR_VERSION, !adminMode && active !== "submit");
+
+  // The page layout reads this to leave room for the sidebar's current width.
+  useEffect(() => {
+    document.documentElement.dataset.nav = collapsed ? "collapsed" : "open";
+  }, [collapsed]);
+
+  // Icon-only labels show at once (a native title waits ~1s), and outside the sidebar's scroll clip.
+  const showTip = (target: EventTarget | null) => {
+    if (!collapsed || !window.matchMedia("(min-width: 64rem)").matches) return;
+    const element = (target as HTMLElement | null)?.closest<HTMLElement>("[data-tip]");
+    if (!element) { setTip(null); return; }
+    const rect = element.getBoundingClientRect();
+    setTip({ label: element.dataset.tip ?? "", top: rect.top + rect.height / 2, left: rect.right + 10 });
+  };
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -49,65 +70,66 @@ export function AppSidebar({ session, active }: { session: SessionIdentity; acti
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("keydown", onKeyDown); };
   }, [drawerOpen]);
 
-  const toggleCollapsed = () => {
-    const next = collapsed ? "expanded" : "collapsed";
-    document.documentElement.dataset.sidebar = next;
-    try { window.localStorage.setItem("transpire-sidebar", next); } catch { /* The choice still applies to this page. */ }
-    window.dispatchEvent(new Event(sidebarEvent));
-  };
-
   const badge = approvalCount ? <span className={styles.badge} aria-hidden="true">{approvalCount > 99 ? "99+" : approvalCount}</span> : null;
+  const inboxLabel = approvalCount ? `Inbox, ${approvalCount} need your action` : "Inbox";
+  const workspaceLinks = [
+    { route: "home", href: "/home", label: "Home", Icon: Home, tour: "nav-home" },
+    { route: "ideas", href: "/ideas", label: "Idea Bank", Icon: ListFilter, tour: "nav-ideas" },
+    { route: "charters", href: "/charters", label: "Charters", Icon: FileText, tour: "nav-charters" },
+    { route: "projects", href: "/projects", label: "Projects", Icon: FolderKanban, tour: "nav-projects" },
+    { route: "leaderboard", href: "/leaderboard", label: "Leaderboard", Icon: Trophy, tour: "nav-leaderboard" },
+  ] as const;
 
   return <>
-    <div className={styles.mobileBar}>
-      <button type="button" className={styles.iconButton} onClick={() => setDrawerOpen(true)} aria-label="Open navigation" aria-expanded={drawerOpen} aria-controls="app-sidebar"><Menu size={20} aria-hidden="true" /></button>
-      <Link className={styles.mobileLogo} href="/home" aria-label="TRANSPIRE home"><Image src="/brand/transpire-logo.png" alt="TRANSPIRE" width={1400} height={371} priority /><BetaTag /></Link>
-      <Link className={styles.iconButton} href="/notifications" aria-label={approvalCount ? `Inbox, ${approvalCount} need your action` : "Inbox"}><Bell size={19} aria-hidden="true" />{badge}</Link>
-    </div>
     <button type="button" className={styles.backdrop} data-open={drawerOpen} onClick={() => setDrawerOpen(false)} aria-label="Close navigation" tabIndex={drawerOpen ? 0 : -1} />
-
-    <aside className={styles.sidebar} id="app-sidebar" data-open={drawerOpen} aria-label="Application" onClick={(event) => { if ((event.target as HTMLElement).closest("a")) setDrawerOpen(false); }}>
+    <aside className={styles.sidebar} id="app-sidebar" data-open={drawerOpen} data-collapsed={collapsed} aria-label="Application" onClick={(event) => { if ((event.target as HTMLElement).closest("a")) { setDrawerOpen(false); if (!navCollapsed) setCollapsed(true); } }} onPointerOver={(event) => showTip(event.target)} onPointerLeave={() => setTip(null)} onFocus={(event) => showTip(event.target)} onBlur={() => setTip(null)}>
       <div className={styles.top}>
         <Link className={styles.logo} href="/home" aria-label="TRANSPIRE home">
           <Image className={styles.logoFull} src="/brand/transpire-logo.png" alt="" width={1400} height={371} priority />
           <Image className={styles.logoMark} src="/brand/transpire-icon-192.png" alt="" width={192} height={192} />
-          <BetaTag className={styles.logoBeta} />
         </Link>
-        <button type="button" className={`${styles.iconButton} ${styles.collapse}`} onClick={toggleCollapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
-          {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}
-        </button>
-        <button ref={closeButton} type="button" className={`${styles.iconButton} ${styles.close}`} onClick={() => setDrawerOpen(false)} aria-label="Close navigation"><X size={20} aria-hidden="true" /></button>
+        <button ref={closeButton} type="button" className={`${styles.iconButton} ${styles.drawerClose}`} onClick={() => setDrawerOpen(false)} aria-label="Close navigation"><X size={20} aria-hidden="true" /></button>
       </div>
 
-      <p className={styles.org} title={session.tenant.name}><span>{session.tenant.name}</span></p>
-
       {adminMode ? <>
-        <Link className={styles.back} href="/home" title="Back to workspace"><ArrowLeft size={18} aria-hidden="true" /><span>Back to workspace</span></Link>
+        <Link className={styles.back} href="/home" aria-label="Back to workspace" data-tip="Back to workspace"><ArrowLeft size={18} aria-hidden="true" /><span>Back to workspace</span></Link>
         <nav className={styles.nav} aria-label="Administration">
           {visibleAdminGroups(session).map((group) => <NavGroup key={group.label} label={group.label}>
             {group.pages.map(({ route, href, label, Icon }) => <NavItem key={route} href={href} icon={<Icon size={18} />} label={label} active={active === route} />)}
           </NavGroup>)}
         </nav>
       </> : <>
-        {canContribute(session.roles) ? <Link className={styles.submit} data-tour="nav-submit" href="/ideas/new/v2" data-active={active === "submit"} title="Submit an idea"><Plus size={18} aria-hidden="true" /><span>Submit an idea</span></Link> : null}
+        {contributor ? <Link className={styles.submit} data-tour="nav-submit" href="/ideas/new/v2" data-active={active === "submit"} aria-label="Submit an idea" data-tip="Submit an idea"><Plus size={18} aria-hidden="true" /><span>Submit an idea</span></Link> : null}
         <nav className={styles.nav} aria-label="Primary">
           <NavGroup label="Workspace">
-            <NavItem href="/home" icon={<Home size={18} />} label="Home" tour="nav-home" active={active === "home"} />
-            <NavItem href="/ideas" icon={<ListFilter size={18} />} label="Idea Bank" tour="nav-ideas" active={active === "ideas"} />
-            <NavItem href="/charters" icon={<FileText size={18} />} label="Charters" tour="nav-charters" active={active === "charters"} />
-            <NavItem href="/projects" icon={<FolderKanban size={18} />} label="Projects" tour="nav-projects" active={active === "projects"} />
-            <NavItem href="/leaderboard" icon={<Trophy size={18} />} label="Leaderboard" tour="nav-leaderboard" active={active === "leaderboard"} />
-            <NavItem href="/notifications" icon={<Inbox size={18} />} label="Inbox" tour="nav-inbox" active={active === "notifications"} badge={badge} ariaLabel={approvalCount ? `Inbox, ${approvalCount} need your action` : undefined} />
+            {workspaceLinks.map(({ route, href, label, Icon, tour: target }) => <NavItem key={route} href={href} icon={<Icon size={18} />} label={label} tour={target} active={active === route} />)}
+            <NavItem href="/notifications" icon={<Inbox size={18} />} label="Inbox" tour="nav-inbox" active={active === "notifications"} badge={badge} ariaLabel={approvalCount ? inboxLabel : undefined} />
           </NavGroup>
-          {adminHref ? <NavGroup label="Manage">
-            <NavItem href={adminHref} icon={<Settings2 size={18} />} label="Administration" tour="nav-admin" active={false} />
-          </NavGroup> : null}
+          {adminHref ? <NavGroup label="Manage"><NavItem href={adminHref} icon={<Settings2 size={18} />} label="Administration" tour="nav-admin" active={false} /></NavGroup> : null}
         </nav>
       </>}
 
-      <AccountMenu session={session} active={active === "profile"} />
+      <div className={styles.foot}>
+        <AccountMenu session={session} active={active === "profile"} placement="sidebar" />
+        <button type="button" className={styles.collapse} onClick={() => setCollapsed(!collapsed)} aria-pressed={collapsed} aria-label={collapsed ? "Expand menu" : "Collapse menu"} data-tip={collapsed ? "Expand menu" : "Collapse menu"}>
+          {collapsed ? <PanelLeftOpen size={18} aria-hidden="true" /> : <PanelLeftClose size={18} aria-hidden="true" />}<span>{collapsed ? "Expand menu" : "Collapse menu"}</span>
+        </button>
+      </div>
     </aside>
-    <GuidedTour open={tour.open} onClose={tour.close} label="TRANSPIRE tour" steps={platformTourSteps({ workspaceName: session.tenant.name, canSubmit: canContribute(session.roles), hasAdministration: Boolean(adminHref) })} />
+
+    <ThemeToggle placement="corner" />
+    {tip ? <span className={styles.tip} role="tooltip" style={{ top: tip.top, left: tip.left }}>{tip.label}</span> : null}
+
+    <header className={styles.topbar}>
+      <button type="button" className={styles.iconButton} onClick={() => setDrawerOpen(true)} aria-label="Open navigation" aria-expanded={drawerOpen} aria-controls="app-sidebar"><Menu size={20} aria-hidden="true" /></button>
+      <Link className={styles.topLogo} href="/home" aria-label="TRANSPIRE home"><Image src="/brand/transpire-logo.png" alt="TRANSPIRE" width={1400} height={371} priority /><BetaTag /></Link>
+      <div className={styles.topActions}>
+        <ThemeToggle />
+        <Link className={styles.iconButton} href="/notifications" aria-label={inboxLabel}><Bell size={19} aria-hidden="true" />{badge}</Link>
+        <AccountMenu session={session} active={active === "profile"} placement="bar" />
+      </div>
+    </header>
+    <GuidedTour open={tour.open} onClose={tour.close} label="TRANSPIRE tour" steps={platformTourSteps({ workspaceName: session.tenant.name, canSubmit: contributor, hasAdministration: Boolean(adminHref) })} />
   </>;
 }
 
@@ -117,13 +139,13 @@ function NavGroup({ label, children }: { label: string; children: ReactNode }) {
 
 function NavItem({ href, icon, label, active, badge, ariaLabel, tour }: { href: string; icon: ReactNode; label: string; active: boolean; badge?: ReactNode; ariaLabel?: string; tour?: string }) {
   return <li data-tour={tour}>
-    <Link className={styles.item} href={href} data-active={active} aria-current={active ? "page" : undefined} aria-label={ariaLabel} title={label}>
+    <Link className={styles.item} href={href} data-active={active} aria-current={active ? "page" : undefined} aria-label={ariaLabel} data-tip={label}>
       <span className={styles.itemIcon} aria-hidden="true">{icon}</span><span className={styles.itemLabel}>{label}</span>{badge}
     </Link>
   </li>;
 }
 
-function AccountMenu({ session, active }: { session: SessionIdentity; active: boolean }) {
+function AccountMenu({ session, active, placement }: { session: SessionIdentity; active: boolean; placement: "sidebar" | "bar" }) {
   const router = useRouter();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -132,7 +154,6 @@ function AccountMenu({ session, active }: { session: SessionIdentity; active: bo
   const [signingOut, setSigningOut] = useState(false);
   const [displayName, setDisplayName] = useState(session.user.display_name);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
-  const theme = useTheme();
 
   useEffect(() => {
     const updateName = (event: Event) => setDisplayName((event as CustomEvent<{ displayName: string }>).detail.displayName);
@@ -162,8 +183,8 @@ function AccountMenu({ session, active }: { session: SessionIdentity; active: bo
     finally { router.replace("/sign-in"); }
   };
 
-  return <div className={styles.account} ref={root}>
-    <button ref={trigger} type="button" data-tour="account" className={styles.accountTrigger} data-active={active} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)} title={displayName}>
+  return <div className={styles.account} data-placement={placement} ref={root}>
+    <button ref={trigger} type="button" data-tour={placement === "sidebar" ? "account" : undefined} className={styles.accountTrigger} data-active={active} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)} data-tip={displayName}>
       <ProfileAvatar name={displayName} />
       <span className={styles.accountText}><strong>{displayName}</strong><small>{session.user.email}</small></span>
       <ChevronsUpDown className={styles.accountChevron} size={15} aria-hidden="true" />
@@ -178,7 +199,6 @@ function AccountMenu({ session, active }: { session: SessionIdentity; active: bo
           ? <strong key={workspace.id}>{workspace.name}<small>Current</small></strong>
           : <a key={workspace.id} role="menuitem" href={`/t/${encodeURIComponent(workspace.slug)}/sign-in`}>{workspace.name}</a>)}
       </div> : null}
-      <button type="button" role="menuitemcheckbox" aria-checked={theme === "dark"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun size={15} aria-hidden="true" /> : <Moon size={15} aria-hidden="true" />}{theme === "dark" ? "Light mode" : "Dark mode"}</button>
       <button type="button" role="menuitem" onClick={() => void signOut()} disabled={signingOut}><LogOut size={15} aria-hidden="true" />{signingOut ? "Signing out" : "Sign out"}</button>
     </div>
   </div>;

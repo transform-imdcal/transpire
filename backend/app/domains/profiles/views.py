@@ -1,3 +1,5 @@
+import uuid
+
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.domains.identity.dependencies import (
@@ -8,6 +10,7 @@ from app.domains.identity.dependencies import (
 from app.domains.profiles.controllers import (
     InvalidProfilePhotoError,
     mark_tour_seen,
+    read_member_photo,
     read_profile,
     read_profile_photo,
     read_tour_progress,
@@ -72,6 +75,29 @@ async def get_profile_photo(
         media_type=content_type,
         headers={
             "Cache-Control": "private, max-age=300",
+            "ETag": f'"{int(updated_at.timestamp())}"',
+        },
+    )
+
+
+@router.get("/people/{user_id}/photo", response_class=Response)
+async def get_member_photo(
+    user_id: uuid.UUID,
+    _: AuthenticatedIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> Response:
+    """A colleague's photo for avatars. The page asks with ?v=<photo_version>, so a new photo is a
+    new URL and the old one can be cached for a day."""
+    try:
+        data, content_type, updated_at = await read_member_photo(tenant.tenant_id, user_id, session)
+    except InvalidProfilePhotoError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={
+            "Cache-Control": "private, max-age=86400",
             "ETag": f'"{int(updated_at.timestamp())}"',
         },
     )

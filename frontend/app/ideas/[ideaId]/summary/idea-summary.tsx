@@ -1,41 +1,51 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, EyeOff, Hand, IndianRupee, LockKeyhole, Shield, Timer, Users, X } from "lucide-react";
+import { ArrowLeft, Check, EyeOff, Hand, Banknote, LockKeyhole, Shield, Timer, Users, X } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { TenantLink as Link } from "@/components/app/tenant-link";
 import { IdeaEndorsements } from "@/components/ideas/idea-endorsements";
-import { IdeaJourney } from "@/components/ui/idea-journey";
 import { IdeaStatusPill } from "@/components/ui/idea-status";
 import { initials } from "@/components/ui/people";
+import { PersonAvatar } from "@/components/ui/person-avatar";
 import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
+import { LifecycleNav, lifecycleStage } from "@/components/ui/lifecycle-nav";
+import { IdeaAttachments } from "@/components/ideas/idea-attachments";
+import { IdeaCase } from "@/components/ideas/idea-case";
+import { DecisionStamp, type Decision } from "@/components/ui/decision-stamp";
+import { ApprovalSection, NextStepBanner, useIdeaManagement } from "../idea-management";
 import styles from "./summary.module.css";
 
 type JoinState = "owner" | "member" | "pending" | "available" | "closed" | "not_allowed";
 type JoinRequest = { id: string; requester_name: string; requester_email: string; message: string; created_at: string };
 type JourneyStage = { stage_name: string; status: string; round_number: number; stage_order: number };
-type IdeaSummary = {
-  id: string; reference: string; title: string; status: string; idea_type: string; category: string | null; submitted_at: string | null;
+export type IdeaSummaryRecord = {
+  id: string; reference: string; title: string; status: string | null; idea_type: string; category: string | null; submitted_at: string | null;
   contributor: string | null; subcategory: string | null; process_area: string | null; impacts: string[] | null;
   current_state: string | null; baseline_uom: string | null; target_state: string | null; target_uom: string | null;
   problem_statement: string | null; business_case: string | null;
-  estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null;
+  estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; financial_currency?: string;
   site: string | null; department: string | null; approval_journey: JourneyStage[];
-  charter_available: boolean; charter_submitted: boolean; can_manage: boolean;
-  team: string[]; join_state: JoinState; join_requests: JoinRequest[];
+  charter_available: boolean; charter_submitted: boolean; can_manage: boolean; can_view_documents?: boolean; project_id?: string | null;
+  team: string[]; people?: Array<{ user_id: string | null; name: string; role: "owner" | "member"; photo_version: number | null }>; join_state: JoinState; join_requests: JoinRequest[];
   shows_operational: boolean; shows_narrative: boolean; shows_contributor: boolean; shows_financials: boolean;
+  /** Review outcome; only sent to the idea's owner, approvers and Workspace Admins. */
+  decision?: Decision | null; decided_at?: string | null; decided_by?: string | null;
 };
 
-const impactLabels: Record<string, string> = { safety: "Safety", quality: "Quality", delivery: "Delivery / OTIF", cost: "Cost", productivity: "Productivity / People" };
+export const impactLabels: Record<string, string> = { safety: "Safety", quality: "Quality", delivery: "Delivery / OTIF", cost: "Cost", productivity: "Productivity / People" };
 const hiddenCopy = "Hidden by your workspace's sharing policy";
 
-/** Read-only view of an idea for anyone browsing the Idea Bank. Fields the policy hides never reach the browser. */
+/**
+ * The one page for an idea. Everyone reads it (fields the sharing policy hides never reach the browser);
+ * the owner, its approvers and Workspace Admins also get what to do next and the approval section here.
+ */
 export function IdeaSummary({ ideaId }: { ideaId: string }) {
   const router = useRouter();
   const { session, loading } = useSession();
-  const [idea, setIdea] = useState<IdeaSummary | null>(null);
+  const [idea, setIdea] = useState<IdeaSummaryRecord | null>(null);
   const [failure, setFailure] = useState<"" | "private" | "missing" | "error">("");
 
   const load = useCallback(async () => {
@@ -46,11 +56,19 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
       if (response.status === 403) { setFailure("private"); return; }
       if (response.status === 404) { setFailure("missing"); return; }
       if (!response.ok) throw new Error();
-      setIdea(await response.json() as IdeaSummary);
+      setIdea(await response.json() as IdeaSummaryRecord);
     } catch { setFailure("error"); }
   }, [ideaId, router]);
 
   useEffect(() => { if (!session) return; const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load, session]);
+
+  const management = useIdeaManagement(ideaId, Boolean(idea?.can_manage), () => void load());
+  // Links from Home and the Inbox jump to the approval section, which appears once its data loads.
+  useEffect(() => {
+    if (!management.idea || typeof window === "undefined") return;
+    const wantsApproval = window.location.hash === "#approval" || new URLSearchParams(window.location.search).get("section") === "approval";
+    if (wantsApproval) document.getElementById("approval")?.scrollIntoView({ block: "start" });
+  }, [management.idea]);
 
   if (loading || !session) return <main className={styles.loading}>Opening idea</main>;
 
@@ -75,40 +93,34 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
     active="ideas"
     eyebrow={`${idea.reference} · ${idea.idea_type === "project" ? "Project" : "Kaizen"}`}
     title={idea.title}
-    actions={<><IdeaStatusPill status={idea.status} />{idea.can_manage ? <Link className={styles.manage} href={`/ideas/${idea.id}`}>Manage idea<ArrowRight size={16} aria-hidden="true" /></Link> : null}</>}
+    // The Idea Bank is open to everyone: they see the idea, not where it is in review.
+    actions={idea.can_manage && idea.status ? <IdeaStatusPill status={idea.status} /> : undefined}
   >
-    <div className={styles.back}><Link href="/ideas"><ArrowLeft size={16} aria-hidden="true" />Back to Idea Bank</Link></div>
+    {idea.can_manage ? <LifecycleNav ideaId={idea.id} reference={idea.reference} projectId={idea.project_id ?? null} stage={lifecycleStage(idea.status ?? "")} current="idea" rejected={idea.status === "rejected"} /> : null}
+    {idea.can_manage ? <NextStepBanner management={management} /> : null}
 
+    {idea.decision ? <div className={styles.stampSlot}><DecisionStamp decision={idea.decision} decidedAt={idea.decided_at} decidedBy={idea.decided_by} /></div> : null}
     <p className={styles.byline}>
       {idea.shows_contributor ? <span className={styles.person}><span aria-hidden="true">{initials(idea.contributor)}</span>{idea.contributor ?? "Unknown contributor"}</span> : <span className={styles.person}><span aria-hidden="true"><EyeOff size={13} /></span>Contributor hidden</span>}
       {idea.submitted_at ? <span>Submitted {formatDate(idea.submitted_at)}</span> : null}
       {idea.category ? <span>{idea.category}{idea.subcategory ? ` · ${idea.subcategory}` : ""}</span> : null}
     </p>
 
-    <IdeaJourney stages={idea.approval_journey} submitted={Boolean(idea.submitted_at)} charterAvailable={idea.charter_available} charterSubmitted={idea.charter_submitted} />
 
     {idea.shows_financials ? (saving || investment || idea.cost_avoidance ? <section className={styles.values} aria-label="Value case">
-      {saving ? <Value icon={<IndianRupee size={16} />} label="Annual saving" value={compactCurrency(saving)} note={idea.cost_avoidance ? `Plus ${compactCurrency(Number(idea.cost_avoidance))} cost avoidance` : "Estimated at submission"} /> : null}
-      {investment ? <Value icon={<IndianRupee size={16} />} label="Investment" value={compactCurrency(investment)} /> : null}
+      {saving ? <Value icon={<Banknote size={16} />} label="Annual saving" value={compactCurrency(saving, idea.financial_currency)} note={idea.cost_avoidance ? `Plus ${compactCurrency(Number(idea.cost_avoidance), idea.financial_currency)} cost avoidance` : "Estimated at submission"} /> : null}
+      {investment ? <Value icon={<Banknote size={16} />} label="Investment" value={compactCurrency(investment, idea.financial_currency)} /> : null}
       {saving && investment ? <Value icon={<Timer size={16} />} label="Payback" value={`${(investment / (saving / 12)).toFixed(1)} months`} /> : null}
     </section> : null) : <Hidden what="Financial estimates" />}
 
-    <div className={styles.story}>
-      <section aria-labelledby="summary-problem">
-        <h2 id="summary-problem">The problem</h2>
-        {idea.shows_narrative ? <p>{idea.problem_statement || "Not provided."}</p> : <Hidden what="The problem statement" inline />}
-      </section>
-      <section aria-labelledby="summary-idea">
-        <h2 id="summary-idea">The idea</h2>
-        {idea.shows_narrative ? <p>{idea.business_case || "Not provided."}</p> : <Hidden what="The proposed solution" inline />}
-      </section>
-    </div>
+    <section className={styles.caseSection} aria-label="The case">
+      <IdeaCase rows={caseRows(idea)} />
+    </section>
 
     <section className={styles.team} aria-labelledby="summary-team">
       <h2 id="summary-team">Team</h2>
       <ul>
-        <li><span aria-hidden="true" data-owner="true">{initials(idea.contributor)}</span><div><strong>{idea.contributor ?? "Unknown"}</strong><small>Owner</small></div></li>
-        {idea.team.filter((name) => name !== idea.contributor).map((name) => <li key={name}><span aria-hidden="true">{initials(name)}</span><div><strong>{name}</strong><small>Team member</small></div></li>)}
+        {teamPeople(idea).map((person) => <li key={person.user_id ?? person.name}><PersonAvatar name={person.name} userId={person.user_id} photoVersion={person.photo_version} /><div><strong>{person.name}</strong><small>{person.role === "owner" ? "Owner" : "Team member"}</small></div></li>)}
       </ul>
       <JoinPanel idea={idea} onChanged={load} />
       {idea.join_requests.length ? <JoinRequests ideaId={idea.id} requests={idea.join_requests} onChanged={load} /> : null}
@@ -119,7 +131,6 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
     <section className={styles.facts} aria-labelledby="summary-details">
       <h2 id="summary-details">Details</h2>
       <dl>
-        <Fact label="Measure">{idea.shows_operational ? (idea.current_state || idea.target_state ? `${measure(idea.current_state, idea.baseline_uom) || "Not set"} → ${measure(idea.target_state, idea.target_uom) || "Not set"}` : "Not provided") : null}</Fact>
         <Fact label="Impact">{idea.shows_operational ? (idea.impacts?.length ? idea.impacts.map((impact) => impactLabels[impact] ?? impact).join(", ") : "Not provided") : null}</Fact>
         <Fact label="Category">{idea.category ?? "Unclassified"}</Fact>
         <Fact label="Subcategory">{idea.shows_operational ? idea.subcategory ?? "Not provided" : null}</Fact>
@@ -128,12 +139,35 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
       </dl>
     </section>
 
+    {idea.can_view_documents ? <section className={styles.facts} aria-labelledby="summary-documents"><h2 id="summary-documents">Supporting documents</h2><IdeaAttachments ideaId={idea.id} editable={false} /></section> : null}
+
+    {idea.can_manage ? <ApprovalSection management={management} /> : null}
+
     {anyHidden ? <p className={styles.policyNote}><Shield size={16} aria-hidden="true" />Your workspace shares a limited view of ideas in the Idea Bank. The idea&apos;s owner, its approvers, and Workspace Admins can see everything.</p> : null}
   </AdminShell>;
 }
 
+/** Problem, proposed solution and expected result, as rows an approver can tell apart at a glance. */
+export function caseRows(idea: IdeaSummaryRecord) {
+  const result = idea.current_state || idea.target_state ? `${measure(idea.current_state, idea.baseline_uom) || "Not set"} → ${measure(idea.target_state, idea.target_uom) || "Not set"}` : "Not provided.";
+  return [
+    { label: "Problem", question: "What happens today", content: idea.shows_narrative ? idea.problem_statement || "Not provided." : <Hidden what="The problem statement" inline /> },
+    { label: "Proposed solution", question: "What will change", content: idea.shows_narrative ? idea.business_case || "Not provided." : <Hidden what="The proposed solution" inline /> },
+    { label: "Expected result", question: "Measure before → after", content: idea.shows_operational ? result : <Hidden what="The measure" inline /> },
+  ];
+}
+
+/** Team with photos when the API sends people; falls back to names for older responses. */
+export function teamPeople(idea: IdeaSummaryRecord) {
+  if (idea.people?.length) return idea.people;
+  return [
+    { user_id: null, name: idea.contributor ?? "Unknown", role: "owner" as const, photo_version: null },
+    ...idea.team.filter((name) => name !== idea.contributor).map((name) => ({ user_id: null, name, role: "member" as const, photo_version: null })),
+  ];
+}
+
 /** What this viewer can do about joining the team. Owners see requests instead. */
-function JoinPanel({ idea, onChanged }: { idea: IdeaSummary; onChanged: () => Promise<void> }) {
+export function JoinPanel({ idea, onChanged }: { idea: IdeaSummaryRecord; onChanged: () => Promise<void> }) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -191,15 +225,15 @@ function Value({ icon, label, value, note }: { icon: ReactNode; label: string; v
   return <div className={styles.value}><span aria-hidden="true">{icon}</span><strong>{value}</strong><small>{label}</small>{note ? <em>{note}</em> : null}</div>;
 }
 
-function Hidden({ what, inline = false }: { what: string; inline?: boolean }) {
+export function Hidden({ what, inline = false }: { what: string; inline?: boolean }) {
   return <p className={styles.hidden} data-inline={inline}><EyeOff size={15} aria-hidden="true" />{what}: {hiddenCopy.toLowerCase()}.</p>;
 }
 
 /** A row whose null child means the policy hid it. */
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+export function Fact({ label, children }: { label: string; children: ReactNode }) {
   return <div><dt>{label}</dt><dd data-hidden={children === null}>{children ?? <><EyeOff size={14} aria-hidden="true" />Hidden</>}</dd></div>;
 }
 
-function measure(value: string | null, uom: string | null) { return [value, uom].filter(Boolean).join(" "); }
-function formatDate(value: string) { return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value)); }
-function compactCurrency(value: number) { return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", notation: "compact", maximumFractionDigits: 1 }).format(value); }
+export function measure(value: string | null, uom: string | null) { return [value, uom].filter(Boolean).join(" "); }
+export function formatDate(value: string) { return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(value)); }
+export function compactCurrency(value: number, currency = "INR") { return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(value); }

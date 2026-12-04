@@ -12,6 +12,7 @@ ApprovalDecision = Literal["approve", "needs_correction", "reject"]
 BenefitType = Literal["cost_saving", "cost_avoidance", "both", "revenue", "kpi_only"]
 ActionStatus = Literal["pending", "in_progress", "complete"]
 TrackingStatus = Literal["", "on_track", "delayed", "achieved"]
+Currency = Literal["INR", "USD", "EUR", "GBP", "AED", "SGD", "JPY", "CNY"]
 
 
 class IdeaUpsertCommand(BaseModel):
@@ -36,6 +37,7 @@ class IdeaUpsertCommand(BaseModel):
     estimated_annual_saving: Decimal | None = Field(default=None, ge=0)
     cost_avoidance: Decimal | None = Field(default=None, ge=0)
     investment_required: Decimal | None = Field(default=None, ge=0)
+    financial_currency: Currency = "INR"
 
     @model_validator(mode="after")
     def project_fields_match_type(self) -> "IdeaUpsertCommand":
@@ -72,7 +74,8 @@ class IdeaBankEntry(BaseModel):
     id: uuid.UUID
     reference: str
     title: str
-    status: str
+    # Review status stays private: the Idea Bank is public and shows the idea, not its review.
+    status: str | None = None
     idea_type: str
     category: str | None
     submitted_at: datetime | None
@@ -90,6 +93,7 @@ class IdeaBankEntry(BaseModel):
     estimated_annual_saving: Decimal | None = None
     cost_avoidance: Decimal | None = None
     investment_required: Decimal | None = None
+    financial_currency: str = "INR"
     estimated_annual_saving_usd: Decimal | None = None
     cost_avoidance_usd: Decimal | None = None
     investment_required_usd: Decimal | None = None
@@ -126,6 +130,19 @@ class IdeaJourneyStage(BaseModel):
     stage_order: int
 
 
+class TeamPerson(BaseModel):
+    """Someone on an idea's team, with enough to draw their avatar.
+
+    ``photo_version`` changes whenever they update their photo, so it doubles as a cache key;
+    it's null when they have no photo (or for a name typed into an older charter, with no user).
+    """
+
+    user_id: uuid.UUID | None = None
+    name: str
+    role: str  # owner | member
+    photo_version: int | None = None
+
+
 class IdeaSummaryRecord(IdeaBankEntry):
     """Read-only view of one idea for anyone who can see it in the Idea Bank.
 
@@ -134,14 +151,23 @@ class IdeaSummaryRecord(IdeaBankEntry):
     Workspace Admins see every field.
     """
 
+    # The review outcome, for the idea's managers only (owner, approvers, Workspace Admins).
+    decision: Literal["approved", "rejected"] | None = None
+    decided_at: datetime | None = None
+    decided_by: str | None = None
+
     site: str | None = None
     department: str | None = None
     approval_journey: list[IdeaJourneyStage] = Field(default_factory=list)
     charter_available: bool = False
     charter_submitted: bool = False
     can_manage: bool = False
+    # Supporting documents, view-only: whoever can open the idea (never a draft).
+    can_view_documents: bool = False
+    project_id: uuid.UUID | None = None
     join_state: JoinState = "closed"
     join_requests: list["JoinRequestRecord"] = Field(default_factory=list)
+    people: list[TeamPerson] = Field(default_factory=list)
     shows_operational: bool = False
     shows_narrative: bool = False
     shows_contributor: bool = False
@@ -229,10 +255,24 @@ class CharterMilestone(BaseModel):
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4)
     title: str = Field(default="", max_length=200)
+    # Several people can own a milestone. owner_user_id/owner_name are the older single owner,
+    # still read from drafts saved before owners became a list.
+    owner_user_ids: list[uuid.UUID] = Field(default_factory=list, max_length=10)
     owner_user_id: uuid.UUID | None = None
     owner_name: str = Field(default="", max_length=200)
     due_date: date | None = None
     weight: Decimal = Field(default=Decimal(0), ge=0, le=100)
+
+    @model_validator(mode="after")
+    def owners_include_the_older_single_owner(self) -> "CharterMilestone":
+        if not self.owner_user_ids and self.owner_user_id:
+            self.owner_user_ids = [self.owner_user_id]
+        self.owner_user_ids = list(dict.fromkeys(self.owner_user_ids))
+        self.owner_user_id = self.owner_user_ids[0] if self.owner_user_ids else None
+        return self
+
+    # No longer used: benefit tracking opens when every milestone is complete. Kept so drafts saved
+    # before the change still load.
     benefits_start: bool = False
 
 
@@ -288,9 +328,9 @@ class ProjectCharterCommand(BaseModel):
         if (
             self.start_date
             and self.target_completion_date
-            and self.target_completion_date < self.start_date
+            and self.target_completion_date <= self.start_date
         ):
-            raise ValueError("Target completion must be on or after the start date.")
+            raise ValueError("Target completion must be after the start date.")
         self.team_members = [name.strip() for name in self.team_members if name.strip()]
         return self
 
@@ -330,6 +370,7 @@ class CharterIdeaContext(BaseModel):
     estimated_annual_saving: Decimal | None
     cost_avoidance: Decimal | None
     investment_required: Decimal | None
+    financial_currency: str = "INR"
     kpi_hint: str
     suggested_benefit_type: str
 
@@ -372,6 +413,7 @@ class IdeaDetailRecord(BaseModel):
     estimated_annual_saving: Decimal | None
     cost_avoidance: Decimal | None
     investment_required: Decimal | None
+    financial_currency: str = "INR"
     estimated_annual_saving_usd: Decimal | None
     cost_avoidance_usd: Decimal | None
     investment_required_usd: Decimal | None
@@ -413,6 +455,8 @@ class HomeIdeaSummary(BaseModel):
     can_edit_idea: bool
     can_delete_draft: bool
     correction_reason: str | None
+    # Set once the idea is approved and its project exists (charter or delivery).
+    project_id: uuid.UUID | None = None
 
 
 class ApprovalWorkItem(BaseModel):

@@ -32,7 +32,7 @@
 .formSection > header > div, .reviewGroup > header > div { min-width: 0; flex: 1 1 14rem; }
 .formSection > header > div > div { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .formSection h3, .reviewGroup h3 { margin: 0; color: var(--ink); font-size: var(--tp-text-lg); letter-spacing: -.02em; line-height: 1.3; }
-.formSection > header b { border: 1px solid var(--tp-line-strong); border-radius: 999px; padding: .1rem .55rem; background: var(--tp-blue-soft); color: var(--blue-deep); font-size: var(--tp-text-xs); font-weight: 760; }
+.formSection > header b { border: 1px solid var(--tp-danger-line); border-radius: 999px; padding: .1rem .55rem; background: var(--tp-danger-soft); color: var(--tp-danger); font-size: var(--tp-text-xs); font-weight: 760; }
 .formSection > header p, .reviewGroup > header p { max-width: 80ch; margin: .15rem 0 0; color: var(--muted); font-size: var(--tp-text-sm); line-height: 1.45; }
 .sectionBody, .reviewGroup > div { padding: 1.25rem; }
 .contextGrid, .grid, .gridThree, .reviewGrid, .reviewNarrative { display: grid; gap: 1.1rem 1.25rem; }
@@ -95,13 +95,13 @@ button[data-active="true"] .radioDot::after { width: .6rem; height: .6rem; borde
 .field > span:first-child { display: flex; min-height: 1.4rem; align-items: center; justify-content: space-between; gap: .5rem; }
 .field > span:first-child strong { font-size: var(--tp-text-sm); font-weight: 760; }
 .field > span:first-child b, .field > span:first-child em { font-size: var(--tp-text-xs); font-style: normal; font-weight: 700; }
-.field > span:first-child b { border-radius: 999px; padding: .05rem .5rem; background: var(--tp-blue-soft); color: var(--blue-deep); }
+.field > span:first-child b { border: 1px solid var(--tp-danger-line); border-radius: 999px; padding: .05rem .5rem; background: var(--tp-danger-soft); color: var(--tp-danger); }
 .field > span:first-child em { color: var(--muted); font-weight: 600; }
 .field > small { color: var(--muted); font-size: var(--tp-text-xs); line-height: 1.45; }
-.field > input, .field > textarea, .moneyInput { width: 100%; min-height: 3rem; border: 1px solid var(--line); border-radius: .25rem; outline: none; background: var(--paper); color: var(--ink); transition: border-color 180ms ease-out, box-shadow 180ms ease-out, background 180ms ease-out; }
+.field > input, .field > textarea, .moneyInput { width: 100%; min-height: 3rem; border: 1px solid var(--input-line); border-radius: .25rem; outline: none; background: var(--input-bg); box-shadow: var(--input-shadow); color: var(--ink); transition: border-color 180ms ease-out, box-shadow 180ms ease-out, background 180ms ease-out; }
 .field > input, .field > textarea { padding: .65rem .8rem; font: 500 var(--tp-text-md)/1.5 Aptos, "Segoe UI Variable", "Segoe UI", sans-serif; }
 .field > textarea { min-height: 9rem; resize: vertical; }
-.field > input:hover, .field > textarea:hover, .moneyInput:hover, .measureInput:hover { border-color: var(--tp-line-strong); }
+.field > input:hover, .field > textarea:hover, .moneyInput:hover, .measureInput:hover { border-color: var(--blue); }
 .field > input:focus, .field > textarea:focus, .moneyInput:focus-within, .measureInput:focus-within { border-color: var(--blue); background: var(--tp-surface); box-shadow: 0 0 0 3px oklch(59% .14 242 / .14); }
 .field[data-invalid="true"] > input, .field[data-invalid="true"] > textarea { border-color: var(--tp-danger); background: var(--tp-danger-soft); box-shadow: 0 0 0 3px oklch(53% .19 25 / .12); }
 .field[data-invalid="true"] > span:first-child strong { color: var(--tp-danger); }
@@ -109,12 +109,13 @@ button[data-active="true"] .radioDot::after { width: .6rem; height: .6rem; borde
 .fieldMeta { display: flex; min-height: 1.2rem; align-items: flex-start; justify-content: space-between; gap: .75rem; }
 .fieldMeta i, .fieldMeta em { color: var(--muted); font-size: var(--tp-text-xs); font-style: normal; line-height: 1.45; }
 .fieldMeta em { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
-.measureInput { display: grid; overflow: hidden; border: 1px solid var(--line); border-radius: .25rem; background: var(--paper); grid-template-columns: minmax(0, 1fr) minmax(7.5rem, .36fr); transition: border-color 180ms ease-out, box-shadow 180ms ease-out, background 180ms ease-out; }
+.measureInput { display: grid; overflow: hidden; border: 1px solid var(--input-line); border-radius: .25rem; background: var(--input-bg); box-shadow: var(--input-shadow); grid-template-columns: minmax(0, 1fr) minmax(7.5rem, .36fr); transition: border-color 180ms ease-out, box-shadow 180ms ease-out, background 180ms ease-out; }
 .measureInput input { width: 100%; min-width: 0; min-height: 3rem; border: 0; padding: .65rem .8rem; outline: none; background: transparent; color: var(--ink); font: 500 var(--tp-text-md)/1.5 Aptos, "Segoe UI Variable", "Segoe UI", sans-serif; }
-.measureInput input:last-child { border-left: 1px solid var(--line); background: var(--panel); font-size: var(--tp-text-sm); }
+.measureInput input:last-child { border-left: 1px solid var(--input-line); background: var(--panel); font-size: var(--tp-text-sm); }
 .moneyInput { display: flex; align-items: center; padding: 0 .8rem; }
-.moneyInput > span { border-right: 1px solid var(--line); padding-right: .7rem; color: var(--muted); font-size: var(--tp-text-md); font-weight: 760; }
+.moneyInput > span { border-right: 1px solid var(--input-line); padding-right: .7rem; color: var(--muted); font-size: var(--tp-text-md); font-weight: 760; }
 .moneyInput input { min-width: 0; min-height: 2.85rem; flex: 1; border: 0; padding-left: .7rem; outline: none; background: transparent; color: var(--ink); font: 600 var(--tp-text-md)/1 Aptos, "Segoe UI Variable", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
+.currencyRow { max-width: 18rem; margin-bottom: 1.1rem; }
 .usdValue { display: block; margin-top: .3rem; color: var(--blue-deep); font-size: var(--tp-text-xs); font-weight: 700; font-variant-numeric: tabular-nums; }
 .fxNote { margin: 1rem 0 0; color: var(--muted); font-size: var(--tp-text-xs); line-height: 1.5; }
 
@@ -241,8 +242,6 @@ button[data-active="true"] .radioDot::after { width: .6rem; height: .6rem; borde
   .guidance dl div:last-child { grid-column: 1 / -1; }
 }
 @media (min-width: 64rem) {
-  .reviewLayout { grid-template-columns: minmax(0, 1fr) minmax(19rem, 24rem); }
-  .reviewLayout > .reviewGroup { position: sticky; top: 7.25rem; }
 }
 @media (max-width: 56rem) {
   .steps li small { display: none; }
@@ -294,9 +293,10 @@ button[data-active="true"] .radioDot::after { width: .6rem; height: .6rem; borde
 .steps li[data-complete="true"] > span { background: var(--tp-success-soft); color: var(--tp-success); }
 
 .sectionHeading > span { display: none; }
-.sectionHeading h2 { font-size: 1.5rem; letter-spacing: -.03em; }
+/* The step heading sits below the page title bar, so it stays a step smaller than the page title. */
+.sectionHeading { margin-bottom: 1rem; }
+.sectionHeading h2 { color: var(--muted); font-size: var(--tp-text-lg); font-weight: 650; letter-spacing: -.01em; }
 
 .formSection, .reviewGroup { border-color: var(--line); border-radius: var(--radius-overlay); }
 .formSection > header, .reviewGroup > header { border-bottom: 0; padding: 1.25rem 1.25rem 0; }
 .formSection > header > span { width: 1.75rem; height: 1.75rem; border-radius: 50%; background: transparent; color: var(--blue); }
-.formSection > header b { border: 0; background: var(--panel); color: var(--muted); font-weight: 650; }

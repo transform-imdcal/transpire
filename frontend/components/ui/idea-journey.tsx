@@ -48,13 +48,16 @@ function collapse(stages: JourneyStage[]) {
 }
 
 /** One line from submission to delivery, using the latest approval round. */
-export function IdeaJourney({ stages, submitted, charterAvailable, charterSubmitted }: { stages: JourneyStage[]; submitted: boolean; charterAvailable: boolean; charterSubmitted: boolean }) {
+export function IdeaJourney({ stages, submitted, charterAvailable, charterSubmitted, approvalOnly = false }: { stages: JourneyStage[]; submitted: boolean; charterAvailable: boolean; charterSubmitted: boolean; approvalOnly?: boolean }) {
   const latestRound = Math.max(0, ...stages.map((stage) => stage.round_number));
   const steps: Array<{ key: string; label: string; detail?: string; state: JourneyState }> = [
     { key: "submitted", label: "Submitted", state: submitted ? "done" : "current" },
     ...collapse(stages.filter((stage) => stage.round_number === latestRound)),
-    { key: "charter", label: "Project charter", state: charterSubmitted ? "done" : charterAvailable ? "current" : "upcoming" },
-    { key: "delivery", label: "Delivery", state: charterSubmitted ? "current" : "upcoming" },
+    // Pages with the lifecycle bar show charter and delivery there, so they can ask for approval steps only.
+    ...(approvalOnly ? [] : [
+      { key: "charter", label: "Project charter", state: (charterSubmitted ? "done" : charterAvailable ? "current" : "upcoming") as JourneyState },
+      { key: "delivery", label: "Delivery", state: (charterSubmitted ? "current" : "upcoming") as JourneyState },
+    ]),
   ];
   return <ol className={styles.journey} aria-label="Idea journey">
     {steps.map((step) => <li key={step.key} className={styles.step} data-state={step.state} aria-current={step.state === "current" ? "step" : undefined}>

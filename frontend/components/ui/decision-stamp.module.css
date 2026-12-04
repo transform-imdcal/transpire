@@ -1,0 +1,21 @@
+/* Rubber stamp: green ink for approved, red for rejected, struck at a slight angle. */
+.stamp {
+  display: block; width: 8.5rem; height: 8.5rem; flex: 0 0 auto; overflow: visible;
+  opacity: .9; mix-blend-mode: multiply; pointer-events: none; user-select: none;
+  transform: rotate(-10deg);
+  animation: strike 420ms cubic-bezier(.2, 1.3, .35, 1) both;
+}
+.stamp[data-decision="approved"] { color: oklch(52% .15 150); }
+.stamp[data-decision="rejected"] { color: oklch(53% .2 27); }
+:global(html[data-theme="dark"]) .stamp { mix-blend-mode: normal; }
+:global(html[data-theme="dark"]) .stamp[data-decision="approved"] { color: oklch(74% .16 150); }
+:global(html[data-theme="dark"]) .stamp[data-decision="rejected"] { color: oklch(70% .17 27); }
+
+@keyframes strike {
+  0% { opacity: 0; transform: rotate(-5deg) scale(1.4); }
+  65% { opacity: .95; transform: rotate(-10.5deg) scale(.97); }
+  100% { opacity: .9; transform: rotate(-10deg) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .stamp { animation: none; } }
+@media print { .stamp { animation: none; mix-blend-mode: normal; } }
+@media (max-width: 40rem) { .stamp { width: 7rem; height: 7rem; } }

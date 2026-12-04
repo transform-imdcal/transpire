@@ -21,10 +21,6 @@
 .metadata { display: grid; margin: 0; } .metadata > div { display: grid; gap: .2rem; border-bottom: 1px solid var(--line); padding: .8rem 0; } .metadata > div:first-child { padding-top: 0; } .metadata > div:last-child { border-bottom: 0; padding-bottom: 0; } .metadata dt { color: var(--muted); font-size: var(--tp-text-xs); font-weight: 800; } .metadata dd { margin: 0; overflow-wrap: anywhere; font-size: var(--tp-text-md); font-weight: 700; } .metadata dd small { display: block; margin-top: .1rem; color: var(--muted); font-size: var(--tp-text-xs); font-weight: 500; }
 
 /* Approval route */
-.timeline { display: grid; margin: 0; padding: 0; list-style: none; } .timeline li { position: relative; display: grid; gap: .85rem; padding-bottom: 1.4rem; grid-template-columns: auto minmax(0, 1fr); } .timeline li:last-child { padding-bottom: 0; } .timeline li:not(:last-child)::before { position: absolute; top: 2.15rem; bottom: .2rem; left: .95rem; width: 2px; background: var(--line); content: ""; }
-.timelineIcon { position: relative; z-index: 1; display: grid; width: 2rem; height: 2rem; border: 2px solid var(--tp-line-strong); border-radius: 50%; background: var(--tp-surface); color: var(--muted); place-items: center; } .timeline li[data-status="pending"] .timelineIcon { border-color: var(--blue-deep); background: var(--blue-deep); color: var(--tp-surface); } .timeline li[data-status="approve"] .timelineIcon { border-color: var(--tp-success); background: var(--tp-success); color: var(--tp-surface); } .timeline li[data-status="needs_correction"] .timelineIcon { border-color: var(--tp-warning-line); background: var(--tp-warning-soft); color: var(--tp-warning); } .timeline li[data-status="reject"] .timelineIcon { border-color: var(--tp-danger-line); background: var(--tp-danger-soft); color: var(--tp-danger); }
-.timeline li > div { display: grid; justify-items: start; gap: .3rem; min-width: 0; } .stageMeta { color: var(--muted); font-size: var(--tp-text-xs); font-weight: 800; letter-spacing: .04em; } .timeline h3 { margin: 0; font-size: var(--tp-text-md); line-height: 1.35; }
-.timeline p { margin: .15rem 0 0; color: var(--ink); font-size: var(--tp-text-sm); font-weight: 700; overflow-wrap: anywhere; } .timeline p small { display: block; color: var(--muted); font-weight: 500; } .timeline small { color: var(--muted); font-size: var(--tp-text-xs); } .timeline blockquote { margin: .3rem 0 0; border-left: 3px solid var(--tp-line-strong); border-radius: .25rem; padding: .6rem .8rem; background: var(--tp-surface); color: var(--ink); font-size: var(--tp-text-sm); line-height: 1.5; }
 
 /* Decision */
 .decisionPanel { display: grid; gap: 1rem; }
@@ -57,12 +53,11 @@
 .trackingTable input { width: 7.5rem; min-height: 2.75rem; border: 1px solid var(--tp-line-strong); border-radius: .25rem; padding: .5rem .6rem; outline: none; background: var(--tp-surface); color: var(--ink); font: inherit; font-size: var(--tp-text-sm); font-variant-numeric: tabular-nums; } .trackingTable input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px oklch(59% .14 242 / .14); } .trackingTable td > div { min-width: 9rem; } .trackingTable td > div > label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip: rect(0 0 0 0); }
 .formActions { position: sticky; bottom: 1rem; z-index: 5; display: flex; justify-content: flex-end; gap: .65rem; border: 1px solid var(--tp-line-strong); border-radius: .4rem; padding: .8rem; background: var(--tp-surface); }
 @media (min-width: 44rem) { .narrativeGrid, .formGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 56rem) { .split { grid-template-columns: minmax(0, 1.65fr) minmax(19rem, 1fr); } }
 @media (max-width: 56rem) { .trackingSummary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 44rem) { .backRow { margin-top: -.5rem; } .formActions { position: static; align-items: stretch; flex-direction: column-reverse; } .primaryButton { justify-self: stretch; } .charterReady { flex-direction: column; gap: .6rem; } }
 
 /* Next step: the one thing to do now on this idea */
-.nextStep { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 1.5rem; margin: 0 0 1.5rem; border-radius: var(--radius-overlay); padding: 1.1rem 1.25rem; background: var(--tp-blue-soft); color: var(--ink); }
+.nextStep { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.25rem; margin: 0 0 1rem; border-radius: var(--radius-overlay); padding: 1.1rem 1.25rem; background: var(--tp-blue-soft); color: var(--ink); }
 .nextStep[data-tone="warning"] { background: var(--tp-warning-soft); }
 .nextStep[data-tone="info"] { background: var(--panel); }
 .nextStep > div { min-width: 0; flex: 1 1 22rem; }
@@ -81,3 +76,31 @@
 .charterHandoff a { display: inline-flex; min-height: 2.75rem; align-items: center; gap: .45rem; border-radius: var(--radius-control); padding: .6rem 1.1rem; background: var(--blue); color: var(--on-accent); font-size: var(--tp-text-sm); font-weight: 700; text-decoration: none; }
 
 .reviewComments { margin-top: 1rem; }
+
+/* Approval, on the single idea page: decision first (for the approver), then the route and comments. */
+.approvalSection { display: grid; gap: 1rem; margin-top: 1.5rem; scroll-margin-top: 4rem; }
+.approvalSection > section + section { margin-top: 0 !important; }
+
+
+/* Approval route: a table, one row per step, earlier rounds folded away */
+.routeWrap { display: grid; gap: .75rem; overflow-x: auto; }
+.routeTable { width: 100%; border-collapse: collapse; font-size: var(--tp-text-sm); }
+.routeTable th, .routeTable td { padding: .7rem .75rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.routeTable thead th { padding-block: .5rem; background: var(--panel); color: var(--muted); font-size: var(--tp-text-xs); font-weight: 700; white-space: nowrap; }
+.routeTable tbody tr:last-child > * { border-bottom: 0; }
+.routeTable tbody th { min-width: 11rem; font-weight: 650; }
+.routeTable td small { display: block; color: var(--muted); font-size: var(--tp-text-xs); overflow-wrap: anywhere; }
+.routeTable td:nth-child(4) { white-space: nowrap; }
+.routeTable tr[data-status="pending"] > * { background: var(--tp-warning-soft); }
+.stepNo { display: inline-grid; width: 1.4rem; height: 1.4rem; margin-right: .5rem; border-radius: 50%; place-items: center; background: var(--panel); color: var(--muted); font-size: .72rem; font-weight: 700; vertical-align: 1px; }
+.comment { display: -webkit-box; max-width: 40ch; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.45; }
+.muted { color: var(--subtle); }
+.earlierRounds summary { cursor: pointer; padding: .35rem 0; color: var(--blue-deep); font-size: var(--tp-text-sm); font-weight: 650; }
+.earlierRounds .routeTable { margin-top: .5rem; opacity: .85; }
+@media (max-width: 48rem) {
+  .routeTable thead { display: none; }
+  .routeTable, .routeTable tbody, .routeTable tr, .routeTable th, .routeTable td { display: block; }
+  .routeTable tr { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+  .routeTable th, .routeTable td { padding: .25rem 0; border: 0; }
+  .routeTable td::before { display: block; color: var(--muted); font-size: var(--tp-text-xs); font-weight: 650; content: attr(data-label); }
+}

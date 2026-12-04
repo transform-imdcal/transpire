@@ -19,7 +19,7 @@
   background-image: radial-gradient(circle, var(--line) 1px, transparent 1.2px);
   background-size: 18px 18px;
 }
-.inspectorWrap { position: sticky; top: 1rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--tp-surface); }
+.inspectorWrap { position: sticky; top: calc(var(--topbar-h) + 5.5rem); border: 1px solid var(--line); border-radius: .6rem; background: var(--tp-surface); }
 .inspectorEmpty { margin: 0; padding: 1.5rem 1rem; color: var(--muted); font-size: var(--tp-text-sm); text-align: center; }
 @media (max-width: 960px) {
   .workspace { grid-template-columns: 1fr; }

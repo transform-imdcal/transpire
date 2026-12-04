@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, Circle, CircleDot, Cloud, CloudOff, LockKeyhole, Plus, Search, Send, Trash2, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronUp, Cloud, CloudOff, Plus, Search, Send, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { TenantLink as Link } from "@/components/app/tenant-link";
@@ -11,6 +11,8 @@ import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
 import { ProjectStatusPill } from "../../project-status";
+import { LifecycleNav } from "@/components/ui/lifecycle-nav";
+import { OwnerPicker } from "@/components/ui/owner-picker";
 import styles from "./charter.module.css";
 
 type Candidate = { membership_id: string; user_id: string; display_name: string; email: string };
@@ -28,18 +30,17 @@ type IdeaContext = {
   id: string; reference: string; title: string; idea_type: string; project_subtype: string | null; submitter_name: string; submitter_user_id: string;
   site_id: string | null; site: string | null; department_id: string | null; department: string | null; category: string | null; subcategory: string | null;
   impacts: string[]; current_state: string; baseline_uom: string; target_state: string; target_uom: string; target_completion_date: string | null;
-  estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; kpi_hint: string; suggested_benefit_type: string;
+  estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; financial_currency?: string; kpi_hint: string; suggested_benefit_type: string;
 };
 type Workspace = { project_id: string; project_reference: string; project_status: string; can_edit: boolean; charter: Charter; idea: IdeaContext };
-type Step = 1 | 2 | 3 | 4 | 5;
-type PlanItem = { id: string; title: string; owner_user_id: string | null; owner_name: string; due_date: string | null; weight: string; benefits_start: boolean };
+type Step = 1 | 2 | 3 | 4;
+type PlanItem = { id: string; title: string; owner_user_ids: string[]; owner_user_id: string | null; owner_name: string; due_date: string | null; weight: string };
 type SaveState = "saved" | "saving" | "unsaved" | "error";
 
 const steps: Array<{ label: string; hint: string }> = [
   { label: "People", hint: "Who leads and helps" },
   { label: "Scope and goal", hint: "What will change" },
   { label: "Plan", hint: "Milestones" },
-  { label: "Measure", hint: "From the idea" },
   { label: "Review", hint: "Submit and lock" },
 ];
 const impacts = [
@@ -51,8 +52,10 @@ const benefitTypes = [
   { value: "revenue", label: "Revenue" }, { value: "kpi_only", label: "KPI only" },
 ];
 
-/** The project charter: four guided steps, pre-filled from the approved idea, saved as you go. */
-export function CharterEditor({ projectId }: { projectId: string }) {
+/** The project charter: guided steps, pre-filled from the approved idea, saved as you go. How success is
+ * measured (KPI, baseline → target, SQDCP, benefit, budget) comes straight from the idea, so it isn't re-asked. */
+/** `embedded` renders the charter inside the tabbed idea page: no page title bar or journey bar, and "Open project" switches tab. */
+export function CharterEditor({ projectId, embedded = false, onOpenDelivery }: { projectId: string; embedded?: boolean; onOpenDelivery?: () => void }) {
   const router = useRouter();
   const { session, loading } = useSession();
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -110,17 +113,19 @@ export function CharterEditor({ projectId }: { projectId: string }) {
 
   if (loading || !session) return <main className={styles.loading}>Opening charter</main>;
   if (failure || !workspace || !draft) {
-    return <AdminShell session={session} active="charters" title={failure ? "Charter unavailable" : "Loading charter"}>
-      {failure ? <div className={styles.unavailable}><p>{failure}</p><Link href="/charters"><ArrowLeft size={16} aria-hidden="true" />Back to Charters</Link></div> : <div className={styles.skeleton} aria-label="Loading charter"><span /><span /><span /></div>}
-    </AdminShell>;
+    const body = failure ? <div className={styles.unavailable}><p>{failure}</p>{embedded ? null : <Link href="/charters"><ArrowLeft size={16} aria-hidden="true" />Back to Charters</Link>}</div> : <div className={styles.skeleton} aria-label="Loading charter"><span /><span /><span /></div>;
+    if (embedded) return body;
+    return <AdminShell session={session} active="charters" title={failure ? "Charter unavailable" : "Loading charter"}>{body}</AdminShell>;
   }
 
   const { idea } = workspace;
   const isKaizen = idea.idea_type === "kaizen";
-  const isLss = Boolean(idea.project_subtype?.includes("Lean Six Sigma"));
+  const isLss = Boolean(idea.project_subtype && (idea.project_subtype.includes("Lean Six Sigma") || idea.project_subtype.endsWith("Belt")));
   const submitted = draft.status === "submitted";
   const editable = workspace.can_edit && !submitted;
   const missing = missingFields(draft, isKaizen, catalog.sites.length > 0, catalog.departments.length > 0);
+  // The idea normally carries site and department; ask here only when it didn't.
+  const needsLocation = (catalog.sites.length > 0 && !idea.site_id) || (catalog.departments.length > 0 && !idea.department_id);
   const sponsorLabel = isKaizen ? "OE Lead / Facilitator" : "Sponsor";
   const leaderLabel = isKaizen ? "Team leader" : "Project leader";
   const planOwners = candidates.filter((person) => person.user_id === draft.leader_user_id || person.user_id === idea.submitter_user_id || draft.team_membership_ids.includes(person.membership_id));
@@ -139,31 +144,18 @@ export function CharterEditor({ projectId }: { projectId: string }) {
     finally { setSubmitting(false); }
   };
 
-  return <AdminShell
-    session={session}
-    active="charters"
-    eyebrow={`${workspace.project_reference} · ${isKaizen ? "Kaizen" : "Project"} charter`}
-    title={idea.title}
-    actions={<ProjectStatusPill status={workspace.project_status} />}
-  >
-    <div className={styles.back}><Link href="/charters"><ArrowLeft size={16} aria-hidden="true" />Back to Charters</Link><Link href={`/ideas/${idea.id}/summary`}>View the approved idea</Link></div>
+  const content = <>
+    {embedded ? null : <LifecycleNav ideaId={idea.id} reference={idea.reference} projectId={workspace.project_id} stage={submitted ? "project" : "charter"} current="charter" />}
     <div className={styles.notices}>
       {notice ? <DismissibleNotice onDismiss={() => setNotice("")}>{notice}</DismissibleNotice> : null}
       {error ? <DismissibleNotice tone="error" onDismiss={() => setError("")}>{error}</DismissibleNotice> : null}
     </div>
 
     {submitted
-      ? <section className={styles.banner} data-tone="done"><div><strong>Charter submitted and locked</strong><p>It&apos;s baseline v1 for delivery. Plan milestones and track progress in the project.</p></div><Link href={`/projects/${workspace.project_id}`}>Open project<ArrowRight size={16} aria-hidden="true" /></Link></section>
-      : editable
+      ? <section className={styles.banner} data-tone="done"><div><strong>Charter submitted and locked</strong><p>It&apos;s baseline v1 for delivery. Plan milestones and track progress in the project.</p></div>{embedded && onOpenDelivery ? <button type="button" className={styles.bannerLink} onClick={onOpenDelivery}>Go to delivery<ArrowRight size={16} aria-hidden="true" /></button> : <Link href={`/projects/${workspace.project_id}`}>Open project<ArrowRight size={16} aria-hidden="true" /></Link>}</section>
+      : embedded ? null : editable
         ? <section className={styles.banner}><div><strong>Next step: complete the charter</strong><p>Most of it comes from the approved idea. Add the people and scope, then submit.</p></div></section>
         : <section className={styles.banner} data-tone="info"><div><strong>Charter in progress</strong><p>{idea.submitter_name} is completing this charter. You can read it as it takes shape.</p></div></section>}
-
-    <ol className={styles.journey} aria-label="Charter journey">
-      <JourneyStep state="done" label="Idea approved" />
-      <JourneyStep state={submitted ? "done" : "current"} label="Charter" />
-      <JourneyStep state={submitted ? "done" : "upcoming"} label="Locked v1" icon={<LockKeyhole size={13} />} />
-      <JourneyStep state={submitted ? "current" : "upcoming"} label="Delivery" />
-    </ol>
 
     {editable ? <nav aria-label="Charter steps"><ol className={styles.steps}>
       {steps.map((item, index) => {
@@ -188,14 +180,18 @@ export function CharterEditor({ projectId }: { projectId: string }) {
       <div className={styles.card}>
         <div className={styles.grid}>
           <DateField label="Start date" value={draft.start_date} onChange={(value) => update({ start_date: value })} />
-          <DateField label={isKaizen ? "Completion date" : "Target completion"} value={draft.target_completion_date} onChange={(value) => update({ target_completion_date: value })} fromIdea={idea.target_completion_date === draft.target_completion_date && Boolean(idea.target_completion_date)} />
+          <DateField label={isKaizen ? "Completion date" : "Target completion"} value={draft.target_completion_date} onChange={(value) => update({ target_completion_date: value })} fromIdea={idea.target_completion_date === draft.target_completion_date && Boolean(idea.target_completion_date)} min={dayAfter(draft.start_date)} error={datesOutOfOrder(draft) ? "Must be after the start date." : undefined} />
         </div>
         {!isKaizen ? <>
           <TextField label="In scope" hint="Processes, lines, or areas this project changes." value={draft.in_scope} onChange={(value) => update({ in_scope: value })} placeholder="Feed water line from DM plant to Boiler 2, including the new pre-heater." />
           <TextField label="Out of scope" hint="What is explicitly not part of this project." value={draft.out_of_scope} onChange={(value) => update({ out_of_scope: value })} placeholder="Boiler 1 and steam distribution." />
           <TextField label="Objective" hint="Specific, measurable, achievable, relevant, and time-bound." value={draft.objective} onChange={(value) => update({ objective: value })} placeholder={`Reduce ${idea.kpi_hint || "fuel use"} from ${measure(idea.current_state, idea.baseline_uom) || "the baseline"} to ${measure(idea.target_state, idea.target_uom) || "the target"} by ${idea.target_completion_date ? formatDate(idea.target_completion_date) : "the target date"}.`} />
         </> : null}
-        {isLss ? <div className={styles.field}><span className={styles.label}>Belt level</span><div className={styles.choiceRow}>{["Yellow Belt", "Green Belt", "Black Belt", "Master Black Belt"].map((belt) => <button key={belt} type="button" aria-pressed={draft.belt_level === belt} onClick={() => update({ belt_level: belt })}>{belt}</button>)}</div></div> : null}
+        {needsLocation ? <div className={styles.grid}>
+          {catalog.sites.length ? <SelectField id="charter-site" name="site_id" label="Site" value={draft.site_id ?? ""} onChange={(value) => update({ site_id: value || null, department_id: departments.some((item) => item.id === draft.department_id) ? draft.department_id : null })} options={[{ value: "", label: "Select a site" }, ...catalog.sites.map((item) => ({ value: item.id, label: item.name }))]} /> : null}
+          {catalog.departments.length ? <SelectField id="charter-department" name="department_id" label="Department" value={draft.department_id ?? ""} onChange={(value) => update({ department_id: value || null })} options={[{ value: "", label: "Select a department" }, ...departments.map((item) => ({ value: item.id, label: item.name }))]} /> : null}
+        </div> : null}
+        {isLss ? <div className={styles.field}><span className={styles.label}>Belt level</span><div className={styles.choiceRow}>{["White Belt", "Yellow Belt", "Green Belt", "Black Belt", "Master Black Belt"].map((belt) => <button key={belt} type="button" aria-pressed={draft.belt_level === belt} onClick={() => update({ belt_level: belt })}>{belt}</button>)}</div></div> : null}
       </div>
     </Section> : null}
 
@@ -204,35 +200,13 @@ export function CharterEditor({ projectId }: { projectId: string }) {
         plan={draft.milestone_plan}
         owners={planOwners}
         kind={isLss ? "lss" : isKaizen ? "kaizen" : "project"}
-        moneyBenefits={draft.benefit_type !== "kpi_only"}
         start={draft.start_date}
         target={draft.target_completion_date}
         onChange={(milestone_plan) => update({ milestone_plan })}
       />
     </Section> : null}
 
-    {editable && step === 4 ? <Section title="How will success be measured?" intro="These come from the approved idea. Change them only if delivery differs, and reviewers will see what changed.">
-      <FromIdea idea={idea} />
-      <div className={styles.card}>
-        {catalog.sites.length || catalog.departments.length ? <div className={styles.grid}>
-          <div className={styles.field}>
-            <SelectField id="charter-site" name="site_id" label="Site" value={draft.site_id ?? ""} onChange={(value) => update({ site_id: value || null, department_id: departments.some((item) => item.id === draft.department_id) ? draft.department_id : null })} options={[{ value: "", label: "Select a site" }, ...catalog.sites.map((item) => ({ value: item.id, label: item.name }))]} />
-            <Differs show={draft.site_id !== idea.site_id} idea={idea.site} />
-          </div>
-          <div className={styles.field}>
-            <SelectField id="charter-department" name="department_id" label="Department" value={draft.department_id ?? ""} onChange={(value) => update({ department_id: value || null })} options={[{ value: "", label: "Select a department" }, ...departments.map((item) => ({ value: item.id, label: item.name }))]} />
-            <Differs show={draft.department_id !== idea.department_id} idea={idea.department} />
-          </div>
-        </div> : null}
-        <TextField label="KPI or metric" hint={idea.kpi_hint ? `Suggested for ${idea.subcategory ?? "this subcategory"}: ${idea.kpi_hint}` : "The measure that shows this worked."} value={draft.kpi_name} onChange={(value) => update({ kpi_name: value })} single placeholder="Fuel use (litres/day)" />
-        <div className={styles.field}><span className={styles.label}>Benefit type</span><div className={styles.choiceRow}>{benefitTypes.map((type) => <button key={type.value} type="button" aria-pressed={draft.benefit_type === type.value} onClick={() => update({ benefit_type: type.value })}>{type.label}</button>)}</div><Differs show={draft.benefit_type !== idea.suggested_benefit_type} idea={benefitTypes.find((type) => type.value === idea.suggested_benefit_type)?.label ?? null} /></div>
-        <div className={styles.field}><span className={styles.label}>SQDCP impact</span><div className={styles.choiceRow}>{impacts.map((impact) => <button key={impact.value} type="button" aria-pressed={draft.impact_areas.includes(impact.value)} onClick={() => update({ impact_areas: draft.impact_areas.includes(impact.value) ? draft.impact_areas.filter((value) => value !== impact.value) : [...draft.impact_areas, impact.value] })}>{impact.label}</button>)}</div><Differs show={!sameSet(draft.impact_areas, idea.impacts)} idea={idea.impacts.map((value) => impacts.find((impact) => impact.value === value)?.label ?? value).join(", ") || null} /></div>
-        <label className={styles.field}><span className={styles.label}>Budget approved (₹)</span><small className={styles.hint}>Investment confirmed for delivery. The idea estimated {idea.investment_required ? rupees(idea.investment_required) : "no investment"}.</small><input type="number" min="0" step="1000" inputMode="decimal" value={draft.budget_approved ?? ""} onChange={(event) => update({ budget_approved: event.target.value || null })} /></label>
-        <p className={styles.deliveryNote}>Month-on-month benefits aren&apos;t estimated here. They&apos;re tracked in delivery, once the milestone that starts realising the benefit is complete.</p>
-      </div>
-    </Section> : null}
-
-    {(!editable || step === 5) ? <Section title={editable ? "Review and submit" : "Charter"} intro={editable ? "Submitting locks the charter as baseline v1. After that, changes need approval from the Head of Department." : undefined}>
+    {(!editable || step === 4) ? <Section title={editable ? "Review and submit" : "Charter"} intro={editable ? "Submitting locks the charter as baseline v1. After that, changes need approval from the Head of Department." : undefined}>
       {editable && missing.length ? <div className={styles.missing} role="status"><strong>Complete these before submitting</strong><ul>{missing.map((item) => <li key={item.label}><button type="button" onClick={() => setStep(item.step)}>{item.label}</button></li>)}</ul></div> : null}
       <div className={styles.review}>
         <ReviewGroup title="People" onEdit={editable ? () => setStep(1) : undefined}>
@@ -247,17 +221,17 @@ export function CharterEditor({ projectId }: { projectId: string }) {
           {isLss ? <Fact label="Belt level">{draft.belt_level || "Not chosen"}</Fact> : null}
         </ReviewGroup>
         <ReviewGroup title="Plan" onEdit={editable ? () => setStep(3) : undefined}>
-          <div data-wide="true"><dt>Milestones</dt><dd>{draft.milestone_plan.length ? <ol className={styles.planReview}>{draft.milestone_plan.map((item) => <li key={item.id}><strong>{item.title || "Untitled milestone"}</strong><span>{[item.owner_name || null, item.due_date ? `due ${formatDate(item.due_date)}` : null, `${Number(item.weight || 0)}%`].filter(Boolean).join(" · ")}</span>{item.benefits_start ? <em>Benefits start</em> : null}</li>)}</ol> : "No milestones yet"}</dd></div>
+          <div data-wide="true"><dt>Milestones</dt><dd>{draft.milestone_plan.length ? <ol className={styles.planReview}>{draft.milestone_plan.map((item) => <li key={item.id}><strong>{item.title || "Untitled milestone"}</strong><span>{[item.owner_name || null, item.due_date ? `due ${formatDate(item.due_date)}` : null].filter(Boolean).join(" · ")}</span></li>)}</ol> : "No milestones yet"}</dd></div>
         </ReviewGroup>
-        <ReviewGroup title="Measure" onEdit={editable ? () => setStep(4) : undefined}>
+        <ReviewGroup title="Measure (from the idea)">
           <Fact label="Site">{catalog.sites.find((item) => item.id === draft.site_id)?.name ?? (draft.site_id === idea.site_id ? idea.site : null) ?? "Not set"}</Fact>
           <Fact label="Department">{catalog.departments.find((item) => item.id === draft.department_id)?.name ?? (draft.department_id === idea.department_id ? idea.department : null) ?? "Not set"}</Fact>
           <Fact label="KPI">{draft.kpi_name || "Not set"}</Fact>
           <Fact label="Baseline → target">{`${measure(idea.current_state, idea.baseline_uom) || "Not set"} → ${measure(idea.target_state, idea.target_uom) || "Not set"}`}</Fact>
           <Fact label="Benefit type">{benefitTypes.find((type) => type.value === draft.benefit_type)?.label ?? draft.benefit_type}</Fact>
           <Fact label="SQDCP">{draft.impact_areas.map((value) => impacts.find((impact) => impact.value === value)?.label ?? value).join(", ") || "None"}</Fact>
-          <Fact label="Budget approved">{draft.budget_approved ? rupees(draft.budget_approved) : "Not set"}</Fact>
-          <Fact label="Target benefit">{idea.estimated_annual_saving ? `${rupees(idea.estimated_annual_saving)} a year` : "KPI improvement only"}</Fact>
+          <Fact label="Budget approved">{draft.budget_approved ? money(draft.budget_approved, idea.financial_currency) : "Not set"}</Fact>
+          <Fact label="Target benefit">{idea.estimated_annual_saving ? `${money(idea.estimated_annual_saving, idea.financial_currency)} a year` : "KPI improvement only"}</Fact>
         </ReviewGroup>
       </div>
     </Section> : null}
@@ -266,22 +240,26 @@ export function CharterEditor({ projectId }: { projectId: string }) {
       <SaveIndicator state={saveState} />
       <div>
         {step > 1 ? <button type="button" className={styles.secondary} onClick={() => setStep((step - 1) as Step)}><ArrowLeft size={16} aria-hidden="true" />Back</button> : null}
-        {step < 5
+        {step < 4
           ? <button type="button" className={styles.primary} onClick={() => setStep((step + 1) as Step)}>Continue to {steps[step].label.toLowerCase()}<ArrowRight size={16} aria-hidden="true" /></button>
           : <button type="button" className={styles.primary} disabled={submitting || missing.length > 0} onClick={() => void submit()}><Send size={16} aria-hidden="true" />{submitting ? "Submitting" : "Submit and lock charter"}</button>}
       </div>
     </div> : null}
-  </AdminShell>;
+  </>;
+  if (embedded) return content;
+  return <AdminShell
+    session={session}
+    active="charters"
+    eyebrow={`${workspace.project_reference} · ${isKaizen ? "Kaizen" : "Project"} charter`}
+    title={idea.title}
+    actions={<ProjectStatusPill status={workspace.project_status} />}
+  >{content}</AdminShell>;
 }
 
 /* ---------- Pieces ---------- */
 
 function Section({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
   return <section className={styles.section}><h2>{title}</h2>{intro ? <p className={styles.intro}>{intro}</p> : null}{children}</section>;
-}
-
-function JourneyStep({ state, label, icon }: { state: "done" | "current" | "upcoming"; label: string; icon?: ReactNode }) {
-  return <li data-state={state} aria-current={state === "current" ? "step" : undefined}><span aria-hidden="true">{state === "done" ? <Check size={13} /> : icon ?? (state === "current" ? <CircleDot size={13} /> : <Circle size={13} />)}</span>{label}</li>;
 }
 
 function PersonField({ label, hint, candidates, selectedId, fallbackName, onChange }: { label: string; hint?: string; candidates: Candidate[]; selectedId: string | null; fallbackName: string; onChange: (person: Candidate | null) => void }) {
@@ -322,29 +300,22 @@ function PeopleSearch({ candidates, exclude, placeholder, inline = false, onPick
   </div>;
 }
 
-function DateField({ label, value, onChange, fromIdea = false }: { label: string; value: string | null; onChange: (value: string | null) => void; fromIdea?: boolean }) {
-  return <label className={styles.field}><span className={styles.label}>{label}{fromIdea ? <em className={styles.fromIdea}>From idea</em> : null}</span><input type="date" value={value ?? ""} onChange={(event) => onChange(event.target.value || null)} /></label>;
+function DateField({ label, value, onChange, fromIdea = false, min, error }: { label: string; value: string | null; onChange: (value: string | null) => void; fromIdea?: boolean; min?: string; error?: string }) {
+  return <label className={styles.field}><span className={styles.label}>{label}{fromIdea ? <em className={styles.fromIdea}>From idea</em> : null}</span><input type="date" value={value ?? ""} min={min} aria-invalid={Boolean(error)} onChange={(event) => onChange(event.target.value || null)} />{error ? <small className={styles.fieldError} role="alert">{error}</small> : null}</label>;
+}
+
+/** The day after a date, so the end date can't be on or before the start. */
+function dayAfter(value: string | null) {
+  if (!value) return undefined;
+  const next = new Date(`${value}T00:00:00`);
+  next.setDate(next.getDate() + 1);
+  return isoDay(next);
 }
 
 function TextField({ label, hint, value, onChange, placeholder, single = false }: { label: string; hint?: string; value: string; onChange: (value: string) => void; placeholder?: string; single?: boolean }) {
   return <label className={styles.field}><span className={styles.label}>{label}</span>{hint ? <small className={styles.hint}>{hint}</small> : null}
     {single ? <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} /> : <textarea rows={3} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} />}
   </label>;
-}
-
-function FromIdea({ idea }: { idea: IdeaContext }) {
-  const tiles: Array<[string, string]> = [
-    ["Site", idea.site ?? "Not set"],
-    ["Department", idea.department ?? "Not set"],
-    ["SQDCP", idea.impacts.map((value) => impacts.find((impact) => impact.value === value)?.label ?? value).join(", ") || "None"],
-    ["KPI", `${measure(idea.current_state, idea.baseline_uom) || "?"} → ${measure(idea.target_state, idea.target_uom) || "?"}`],
-    ["Target benefit", idea.estimated_annual_saving ? `${rupees(idea.estimated_annual_saving)} / year` : "KPI only"],
-  ];
-  return <div className={styles.fromIdeaBlock}><p>From the approved idea</p><div className={styles.tiles}>{tiles.map(([label, value]) => <div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div></div>;
-}
-
-function Differs({ show, idea }: { show: boolean; idea: string | null }) {
-  return show ? <small className={styles.differs}>Differs from the idea{idea ? ` (${idea})` : ""}</small> : null;
 }
 
 function ReviewGroup({ title, onEdit, children }: { title: string; onEdit?: () => void; children: ReactNode }) {
@@ -372,20 +343,34 @@ function withIdeaDefaults(charter: Charter, idea: IdeaContext): { charter: Chart
   if (!next.department_id && idea.department_id) next.department_id = idea.department_id;
   if (!next.target_completion_date && idea.target_completion_date) next.target_completion_date = idea.target_completion_date;
   if (!next.impact_areas.length && idea.impacts.length) next.impact_areas = idea.impacts;
-  if (!next.kpi_name && idea.kpi_hint) next.kpi_name = idea.kpi_hint.slice(0, 160);
+  if (!next.kpi_name) next.kpi_name = kpiFromIdea(idea);
   if (!next.budget_approved && idea.investment_required) next.budget_approved = idea.investment_required;
   if (untouched) next.benefit_type = idea.suggested_benefit_type;
   return { charter: next, changed: JSON.stringify(next) !== JSON.stringify(charter) };
 }
+
+/** The KPI the idea already implies: the subcategory's suggested KPI, else what the before/after measures. */
+function kpiFromIdea(idea: IdeaContext) {
+  const unit = idea.baseline_uom || idea.target_uom;
+  const name = idea.kpi_hint || idea.subcategory || idea.title;
+  return (unit && !idea.kpi_hint ? `${name} (${unit})` : name).slice(0, 160);
+}
+
+/** A milestone's owners; drafts saved before owners became a list have one owner_user_id. */
+function ownersOf(item: PlanItem) { return item.owner_user_ids?.length ? item.owner_user_ids : item.owner_user_id ? [item.owner_user_id] : []; }
 
 function payloadFor(charter: Charter) {
   return {
     sponsor: charter.sponsor, leader: charter.leader, sponsor_user_id: charter.sponsor_user_id, leader_user_id: charter.leader_user_id,
     department_id: charter.department_id || null, site_id: charter.site_id || null, start_date: charter.start_date || null, target_completion_date: charter.target_completion_date || null,
     team_members: charter.team_members, team_membership_ids: charter.team_membership_ids, in_scope: charter.in_scope, out_of_scope: charter.out_of_scope, objective: charter.objective,
-    milestone_plan: charter.milestone_plan.map((item) => ({ ...item, weight: Number(item.weight || 0) })),
+    milestone_plan: charter.milestone_plan.map((item) => ({ ...item, owner_user_ids: ownersOf(item), owner_user_id: ownersOf(item)[0] ?? null, weight: Number(item.weight || 0) })),
     benefit_type: charter.benefit_type, kpi_name: charter.kpi_name, budget_approved: charter.budget_approved || null, impact_areas: charter.impact_areas, belt_level: charter.belt_level || null,
   };
+}
+
+function datesOutOfOrder(charter: Pick<Charter, "start_date" | "target_completion_date">) {
+  return Boolean(charter.start_date && charter.target_completion_date && charter.target_completion_date <= charter.start_date);
 }
 
 function missingFields(charter: Charter, isKaizen: boolean, needsSite: boolean, needsDepartment: boolean): Array<{ label: string; step: Step }> {
@@ -394,20 +379,20 @@ function missingFields(charter: Charter, isKaizen: boolean, needsSite: boolean, 
     [Boolean(charter.sponsor), isKaizen ? "OE Lead / Facilitator" : "Sponsor", 1],
     [Boolean(charter.start_date), "Start date", 2],
     [Boolean(charter.target_completion_date), isKaizen ? "Completion date" : "Target completion", 2],
+    [!datesOutOfOrder(charter), isKaizen ? "Completion date after the start date" : "Target completion after the start date", 2],
     ...(!isKaizen ? [[Boolean(charter.in_scope.trim()), "In scope", 2], [Boolean(charter.out_of_scope.trim()), "Out of scope", 2], [Boolean(charter.objective.trim()), "Objective", 2]] as Array<[boolean, string, Step]> : []),
     ...planProblems(charter).map((problem) => [false, problem, 3] as [boolean, string, Step]),
-    [!needsSite || Boolean(charter.site_id), "Site", 4],
-    [!needsDepartment || Boolean(charter.department_id), "Department", 4],
-    [Boolean(charter.kpi_name.trim()), "KPI or metric", 4],
+    [!needsSite || Boolean(charter.site_id), "Site", 2],
+    [!needsDepartment || Boolean(charter.department_id), "Department", 2],
   ];
   return checks.filter(([ok]) => !ok).map(([, label, step]) => ({ label, step }));
 }
 
-function sameSet(a: string[], b: string[]) { return a.length === b.length && a.every((value) => b.includes(value)); }
+
 function measure(value: string, uom: string) { return [value, uom].filter(Boolean).join(" "); }
 // Charter dates are calendar days; read them as local dates so no timezone shifts the day.
 function formatDate(value: string) { return new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${value.slice(0, 10)}T00:00:00`)); }
-function rupees(value: string) { return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", notation: "compact", maximumFractionDigits: 1 }).format(Number(value)); }
+function money(value: string, currency = "INR") { return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", { style: "currency", currency, notation: "compact", maximumFractionDigits: 1 }).format(Number(value)); }
 
 
 /* ---------- Plan step ---------- */
@@ -420,13 +405,11 @@ const templates: Record<PlanKind | "blank", { label: string; items: Array<[strin
   blank: { label: "Blank", items: [["", 100, true]] },
 };
 
-function PlanEditor({ plan, owners, kind, moneyBenefits, start, target, onChange }: { plan: PlanItem[]; owners: Candidate[]; kind: PlanKind; moneyBenefits: boolean; start: string | null; target: string | null; onChange: (plan: PlanItem[]) => void }) {
-  const total = plan.reduce((sum, item) => sum + Number(item.weight || 0), 0);
-  const set = (index: number, patch: Partial<PlanItem>) => onChange(plan.map((item, i) => i === index ? { ...item, ...patch } : patch.benefits_start ? { ...item, benefits_start: false } : item));
+function PlanEditor({ plan, owners, kind, start, target, onChange }: { plan: PlanItem[]; owners: Candidate[]; kind: PlanKind; start: string | null; target: string | null; onChange: (plan: PlanItem[]) => void }) {
+  const set = (index: number, patch: Partial<PlanItem>) => onChange(plan.map((item, i) => i === index ? { ...item, ...patch } : item));
   const move = (index: number, by: -1 | 1) => { const next = [...plan]; const [item] = next.splice(index, 1); next.splice(index + by, 0, item); onChange(next); };
   const applyTemplate = (key: PlanKind | "blank") => onChange(fromTemplate(templates[key].items, start, target, owners[0] ?? null));
-  const spread = () => { const each = Math.floor(100 / plan.length); onChange(plan.map((item, i) => ({ ...item, weight: String(i === plan.length - 1 ? 100 - each * (plan.length - 1) : each) }))); };
-  const add = () => onChange([...plan, { id: crypto.randomUUID(), title: "", owner_user_id: null, owner_name: "", due_date: target, weight: "0", benefits_start: false }]);
+  const add = () => onChange([...plan, { id: crypto.randomUUID(), title: "", owner_user_ids: [], owner_user_id: null, owner_name: "", due_date: target, weight: "0" }]);
   const order: Array<PlanKind | "blank"> = [kind, ...(["lss", "kaizen", "project"] as PlanKind[]).filter((key) => key !== kind), "blank"];
 
   return <div className={styles.plan}>
@@ -435,19 +418,14 @@ function PlanEditor({ plan, owners, kind, moneyBenefits, start, target, onChange
       {order.map((key) => <button key={key} type="button" data-suggested={key === kind} onClick={() => { if (!plan.length || window.confirm("Replace the current milestones with this template?")) applyTemplate(key); }}>{templates[key].label}{key === kind ? " · suggested" : ""}</button>)}
     </div>
     {plan.length ? <div className={styles.planTable} role="table" aria-label="Milestones">
-      <div className={styles.planHead} role="row"><span role="columnheader">#</span><span role="columnheader">Milestone</span><span role="columnheader">Owner</span><span role="columnheader">Due</span><span role="columnheader">Weight</span><span role="columnheader"><span className={styles.visuallyHidden}>Actions</span></span></div>
-      {plan.map((item, index) => <div key={item.id} className={styles.planRow} role="row" data-benefits={item.benefits_start}>
+      <div className={styles.planHead} role="row"><span role="columnheader">#</span><span role="columnheader">Milestone</span><span role="columnheader">Owners</span><span role="columnheader">Due</span><span role="columnheader"><span className={styles.visuallyHidden}>Actions</span></span></div>
+      {plan.map((item, index) => <div key={item.id} className={styles.planRow} role="row">
         <span className={styles.planIndex} role="cell">{index + 1}</span>
         <div role="cell" className={styles.planTitle}>
           <input aria-label={`Milestone ${index + 1} title`} value={item.title} maxLength={200} placeholder="What will be true when this is done?" onChange={(event) => set(index, { title: event.target.value })} />
-          {moneyBenefits || item.benefits_start ? <label className={styles.benefitsToggle}><input type="radio" name="benefits-start" checked={item.benefits_start} onChange={() => set(index, { benefits_start: true })} />Benefits start here</label> : null}
         </div>
-        <select role="cell" aria-label={`Milestone ${index + 1} owner`} value={item.owner_user_id ?? ""} onChange={(event) => { const person = owners.find((owner) => owner.user_id === event.target.value); set(index, { owner_user_id: person?.user_id ?? null, owner_name: person?.display_name ?? "" }); }}>
-          <option value="">Unassigned</option>
-          {owners.map((owner) => <option key={owner.user_id} value={owner.user_id}>{owner.display_name}</option>)}
-        </select>
+        <div role="cell" className={styles.planOwners}><OwnerPicker label={`Milestone ${index + 1} owners`} people={owners} value={ownersOf(item)} onChange={(ids) => set(index, { owner_user_ids: ids, owner_user_id: ids[0] ?? null, owner_name: ids.map((id) => owners.find((owner) => owner.user_id === id)?.display_name ?? "").filter(Boolean).join(", ") })} /></div>
         <input role="cell" type="date" aria-label={`Milestone ${index + 1} due date`} value={item.due_date ?? ""} min={start ?? undefined} max={target ?? undefined} onChange={(event) => set(index, { due_date: event.target.value || null })} />
-        <span role="cell" className={styles.weight}><input type="number" min="0" max="100" step="5" inputMode="numeric" aria-label={`Milestone ${index + 1} weight in percent`} value={item.weight} onChange={(event) => set(index, { weight: event.target.value })} />%</span>
         <span role="cell" className={styles.rowTools}>
           <button type="button" aria-label={`Move milestone ${index + 1} up`} disabled={index === 0} onClick={() => move(index, -1)}><ChevronUp size={15} /></button>
           <button type="button" aria-label={`Move milestone ${index + 1} down`} disabled={index === plan.length - 1} onClick={() => move(index, 1)}><ChevronDown size={15} /></button>
@@ -456,8 +434,8 @@ function PlanEditor({ plan, owners, kind, moneyBenefits, start, target, onChange
       </div>)}
     </div> : <p className={styles.planEmpty}>Pick a template to start, or add milestones one by one.</p>}
     <div className={styles.planFooter}>
-      <span className={styles.total} data-ok={total === 100}>{plan.length ? (total === 100 ? "Weights total 100%" : `Weights total ${total}%. They need to reach 100%.`) : ""}</span>
-      <div>{plan.length > 1 && total !== 100 ? <button type="button" className={styles.secondary} onClick={spread}>Spread evenly</button> : null}<button type="button" className={styles.secondary} onClick={add}><Plus size={16} aria-hidden="true" />Add milestone</button></div>
+      <span />
+      <div><button type="button" className={styles.secondary} onClick={add}><Plus size={16} aria-hidden="true" />Add milestone</button></div>
     </div>
   </div>;
 }
@@ -466,9 +444,9 @@ function fromTemplate(items: Array<[string, number, boolean]>, start: string | n
   const from = start ? new Date(`${start}T00:00:00`) : new Date();
   const to = target ? new Date(`${target}T00:00:00`) : null;
   const span = to ? Math.max(0, to.getTime() - from.getTime()) : 0;
-  return items.map(([title, weight, benefits], index) => {
+  return items.map(([title, weight], index) => {
     const due = to ? new Date(from.getTime() + (span * (index + 1)) / items.length) : null;
-    return { id: crypto.randomUUID(), title, owner_user_id: owner?.user_id ?? null, owner_name: owner?.display_name ?? "", due_date: due ? isoDay(due) : null, weight: String(weight), benefits_start: benefits };
+    return { id: crypto.randomUUID(), title, owner_user_ids: owner ? [owner.user_id] : [], owner_user_id: owner?.user_id ?? null, owner_name: owner?.display_name ?? "", due_date: due ? isoDay(due) : null, weight: String(weight) };
   });
 }
 
@@ -479,9 +457,6 @@ function planProblems(charter: Charter): string[] {
   if (plan.some((item) => !item.title.trim())) problems.push("Milestone titles");
   if (plan.some((item) => !item.due_date)) problems.push("Milestone due dates");
   if (plan.some((item) => item.due_date && ((charter.start_date && item.due_date < charter.start_date) || (charter.target_completion_date && item.due_date > charter.target_completion_date)))) problems.push("Due dates within the charter dates");
-  if (plan.reduce((sum, item) => sum + Number(item.weight || 0), 0) !== 100) problems.push("Weights totalling 100%");
-  const starts = plan.filter((item) => item.benefits_start).length;
-  if (charter.benefit_type !== "kpi_only" && starts !== 1) problems.push("The milestone where benefits start");
   return problems;
 }
 

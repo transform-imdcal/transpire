@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.ideas.models import Idea, IdeaStatus
-from app.domains.identity.models import User
+from app.domains.identity.models import Membership, User
 from app.domains.profiles.schemas import (
     ContributionDay,
     ProfilePhotoResult,
@@ -150,6 +150,23 @@ async def read_profile_photo(
         await apply_tenant_to_transaction(session, tenant_id)
         user = await session.get(User, user_id)
         if user.avatar_data is None or user.avatar_content_type is None:
+            raise InvalidProfilePhotoError("Profile photo not found.")
+        return user.avatar_data, user.avatar_content_type, user.avatar_updated_at or user.updated_at
+
+
+async def read_member_photo(
+    tenant_id: uuid.UUID, user_id: uuid.UUID, session: AsyncSession
+) -> tuple[bytes, str, datetime]:
+    """A colleague's photo, only for people who belong to this workspace."""
+    async with session.begin():
+        await apply_tenant_to_transaction(session, tenant_id)
+        member = await session.scalar(
+            select(Membership.id).where(
+                Membership.tenant_id == tenant_id, Membership.user_id == user_id
+            )
+        )
+        user = await session.get(User, user_id) if member else None
+        if user is None or user.avatar_data is None or user.avatar_content_type is None:
             raise InvalidProfilePhotoError("Profile photo not found.")
         return user.avatar_data, user.avatar_content_type, user.avatar_updated_at or user.updated_at
 

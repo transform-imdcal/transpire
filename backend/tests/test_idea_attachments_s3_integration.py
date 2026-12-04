@@ -158,7 +158,7 @@ async def test_s3_upload_scan_gate_and_retention(s3_settings) -> None:
         assert len(keys) == 2 and all(key.startswith(f"tenants/{tenant_id}/") for key in keys)
         original = next(key for key in keys if key.endswith("/original"))
 
-        content = f"{prefix}/ideas/{idea_id}/attachments/{attachment_id}/content"
+        content = f"{prefix}/ideas/{idea_id}/attachments/{attachment_id}/pages/0"
         preview = f"{prefix}/ideas/{idea_id}/attachments/{attachment_id}/preview"
         listing = f"{prefix}/ideas/{idea_id}/attachments"
 
@@ -169,10 +169,9 @@ async def test_s3_upload_scan_gate_and_retention(s3_settings) -> None:
 
         _tag(storage, original, "NO_THREATS_FOUND")
         assert (await owner.get(listing)).json()["items"][0]["scan_status"] == "clean"
+        # The original is drawn server-side; the browser only ever gets a watermarked page.
         opened = await owner.get(content)
-        assert opened.status_code == 307 and "X-Amz-Signature" in opened.headers["location"]
-        fetched = await browser.get(opened.headers["location"])
-        assert fetched.status_code == 200 and fetched.content == body
+        assert opened.status_code == 200 and opened.headers["content-type"] == "image/jpeg"
 
         _tag(storage, original, "THREATS_FOUND")
         assert (await owner.get(content)).status_code == 403
@@ -180,7 +179,7 @@ async def test_s3_upload_scan_gate_and_retention(s3_settings) -> None:
 
         # Scanning switched off by setting only: no code change, files open again.
         settings.storage_require_malware_scan = False
-        assert (await owner.get(content)).status_code == 307
+        assert (await owner.get(content)).status_code == 200
         assert (await owner.get(listing)).json()["items"][0]["scan_status"] == "not_required"
 
         # The bucket's 3-year retention removed the object: a clear 410, not a broken link.

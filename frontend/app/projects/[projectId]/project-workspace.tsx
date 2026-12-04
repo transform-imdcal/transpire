@@ -28,6 +28,7 @@ import { formatLakhs } from "../projects-portfolio-utils";
 import { HealthPill, ProjectStatusPill } from "../project-status";
 import { BenefitTracker, type BenefitMonth, type BenefitTracking } from "./benefit-tracker";
 import { MilestoneBoard } from "./milestone-board";
+import { LifecycleNav } from "@/components/ui/lifecycle-nav";
 import styles from "./project-workspace.module.css";
 
 type ActionRecord = {
@@ -41,7 +42,7 @@ type MilestoneRecord = {
   actual_end: string | null; weight: string; progress: string; status: string;
   completion_criteria: string; actions: ActionRecord[];
   evidence: string; dependency_ids: string[];
-  baseline_planned_end?: string | null; baseline_weight?: string | null; benefits_start?: boolean; variance_days?: number | null;
+  baseline_planned_end?: string | null; baseline_weight?: string | null; variance_days?: number | null;
 };
 type BenefitPeriod = BenefitMonth;
 type ProjectWorkspaceRecord = {
@@ -79,7 +80,9 @@ const tabs: Array<{ id: Section; label: string; icon: typeof FolderKanban }> = [
   { id: "activity", label: "Activity", icon: Activity },
 ];
 
-export function ProjectWorkspace({ projectId }: { projectId: string }) {
+/** `embedded` renders delivery inside the tabbed idea page: no title bar, journey bar or charter section (the idea page has its own Charter tab). */
+export function ProjectWorkspace({ projectId, embedded = false }: { projectId: string; embedded?: boolean }) {
+  const sections = embedded ? tabs.filter((tab) => tab.id !== "charter") : tabs;
   const router = useRouter();
   const { session, loading: sessionLoading } = useSession();
   const [project, setProject] = useState<ProjectWorkspaceRecord | null>(null);
@@ -103,14 +106,14 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
       const body = await response.json().catch(() => null) as ProjectWorkspaceRecord | { detail?: string } | null;
       if (!response.ok) throw new Error(body && "detail" in body ? body.detail : "Project could not be loaded.");
       const loaded = body as ProjectWorkspaceRecord;
-      if ((loaded as { status?: string }).status === "charter_in_progress") { router.replace(`/projects/${loaded.id}/charter`); return; }
+      if (!embedded && (loaded as { status?: string }).status === "charter_in_progress") { router.replace(`/projects/${loaded.id}/charter`); return; }
       setProject(loaded);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Project could not be loaded.");
     } finally {
       setLoading(false);
     }
-  }, [projectId, router]);
+  }, [projectId, router, embedded]);
 
   useEffect(() => {
     if (!session) return;
@@ -120,22 +123,16 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const selectSection = (next: Section) => {
     setSection(next);
-    window.history.replaceState(null, "", `?section=${next}`);
+    const params = new URLSearchParams(window.location.search);
+    params.set("section", next);
+    window.history.replaceState(null, "", `?${params}`);
   };
 
   if (sessionLoading || !session) {
     return <main className={styles.loading}>Opening project workspace</main>;
   }
 
-  return (
-    <AdminShell
-      session={session}
-      active="projects"
-      eyebrow="Project execution"
-      title={project?.reference ?? "Project workspace"}
-      description={project?.title ?? "Review the execution baseline and current delivery record."}
-      actions={!loading && project ? <div className={styles.headerPills}><ProjectStatusPill status={project.status} /><HealthPill health={project.health} /></div> : undefined}
-    >
+  const content = <>
       {loading ? <WorkspaceSkeleton /> : null}
       {error ? (
         <section className={styles.error} role="alert">
@@ -151,18 +148,12 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
 
       {!loading && project ? (
         <>
-          <div className={styles.workspaceLead}>
-            <Link href="/projects"><ArrowLeft aria-hidden="true" size={15} />Projects portfolio</Link>
-            <div>
-              <span>Baseline v{project.baseline_version}</span>
-              <span>From <Link href={`/ideas/${project.idea_id}`}>{project.idea_reference}</Link></span>
-            </div>
-          </div>
+          {embedded ? null : <LifecycleNav ideaId={project.idea_id} reference={project.idea_reference} projectId={project.id} stage="project" current="project" />}
 
           <WorkspaceSummary project={project} />
 
           <nav className={styles.tabs} role="tablist" aria-label="Project workspace sections">
-            {tabs.map((tab) => {
+            {sections.map((tab) => {
               const Icon = tab.icon;
               return (
                 <button
@@ -188,7 +179,17 @@ export function ProjectWorkspace({ projectId }: { projectId: string }) {
           </div>
         </>
       ) : null}
-    </AdminShell>
+  </>;
+  if (embedded) return content;
+  return (
+    <AdminShell
+      session={session}
+      active="projects"
+      eyebrow="Project execution"
+      title={project?.reference ?? "Project workspace"}
+      description={project?.title ?? "Review the execution baseline and current delivery record."}
+      actions={!loading && project ? <div className={styles.headerPills}><ProjectStatusPill status={project.status} /><HealthPill health={project.health} /></div> : undefined}
+    >{content}</AdminShell>
   );
 }
 
@@ -196,7 +197,7 @@ function WorkspaceSummary({ project }: { project: ProjectWorkspaceRecord }) {
   const completed = project.milestones.filter((milestone) => milestone.status === "complete").length;
   const next = [...project.milestones].sort((left, right) => left.position - right.position).find((milestone) => milestone.status !== "complete");
   return <SummaryStrip label="Project summary" items={[
-    { icon: <ListChecks size={18} />, value: `${Number(project.progress).toFixed(0)}%`, label: "Complete", note: project.milestones.length ? `${completed} of ${project.milestones.length} milestones` : "Plan not created" },
+    { icon: <ListChecks size={18} />, value: project.milestones.length ? `${completed} of ${project.milestones.length}` : "None", label: "Milestones complete", note: project.milestones.length ? (completed === project.milestones.length ? "All done" : `${project.milestones.length - completed} to go`) : "Plan not created" },
     { icon: <IndianRupee size={18} />, value: formatLakhs(project.achieved), label: "Achieved", note: `of ${formatLakhs(project.target)} target`, tone: "success" },
     { icon: <Users size={18} />, value: project.team.length, label: "Team members", note: `Lead: ${project.lead_name || "Not recorded"}` },
     { icon: <CalendarClock size={18} />, value: next ? (next.planned_end ? formatShortDate(next.planned_end) : "Not dated") : "None", label: "Next milestone", note: next ? next.title || `Milestone ${next.position}` : project.milestones.length ? "All milestones complete" : "Plan not created", tone: next ? "warning" : undefined },
@@ -206,7 +207,7 @@ function WorkspaceSummary({ project }: { project: ProjectWorkspaceRecord }) {
 function Overview({ project }: { project: ProjectWorkspaceRecord }) {
   return (
     <div className={styles.overviewGrid}>
-      <SectionCard icon={<Target size={17} />} title="Objective and scope" description="The active charter baseline defines what this project is accountable for delivering.">
+      <SectionCard icon={<Target size={17} />} title="Objective and scope">
         <ReadOnly label="SMART objective" value={project.charter.objective} />
         <div className={styles.scopeGrid}>
           <ReadOnly label="In scope" value={project.charter.in_scope} />
@@ -235,7 +236,7 @@ function Overview({ project }: { project: ProjectWorkspaceRecord }) {
 function Charter({ project }: { project: ProjectWorkspaceRecord }) {
   return (
     <div className={styles.charterGrid}>
-      <SectionCard icon={<FileClock size={17} />} title="Published baselines" description="Every OE revision retains its reason and author." flush>
+      <SectionCard icon={<FileClock size={17} />} title="Published baselines" flush>
         <div className={styles.baselines}>
           {project.baselines.map((baseline) => <article key={baseline.id} data-active={baseline.is_active}><span>v{baseline.version}</span><div><strong>{baseline.reason}</strong><small>{baseline.created_by_name} · {formatDateTime(baseline.published_at)}</small></div>{baseline.is_active ? <StatusPill tone="success" icon={<ShieldCheck aria-hidden="true" size={14} />}>Active</StatusPill> : null}</article>)}
         </div>

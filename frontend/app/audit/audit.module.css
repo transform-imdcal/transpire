@@ -6,8 +6,8 @@
 .scope { display: inline-flex; min-height: 1.85rem; align-items: center; gap: .4rem; border: 1px solid var(--tp-line-strong); border-radius: 999px; padding: .2rem .7rem; background: var(--tp-blue-soft); color: var(--blue-deep); font-size: var(--tp-text-xs); font-weight: 780; white-space: nowrap; }
 .tableWrap { overflow-x: auto; }
 .tableWrap table { width: 100%; min-width: 50rem; border-collapse: collapse; font-size: var(--tp-text-sm); }
-.tableWrap th { padding: .7rem 1rem; background: var(--panel); color: var(--muted); font-size: var(--tp-text-xs); font-weight: 800; text-align: left; white-space: nowrap; }
-.tableWrap td { border-top: 1px solid var(--line); padding: .9rem 1rem; vertical-align: top; }
+.tableWrap th { padding: .55rem .8rem; background: var(--panel); color: var(--muted); font-size: var(--tp-text-xs); font-weight: 800; text-align: left; white-space: nowrap; }
+.tableWrap td { border-top: 1px solid var(--line); padding: .6rem .8rem; vertical-align: top; }
 .tableWrap tbody tr:hover td { background: var(--paper, var(--field)); }
 .tableWrap td > strong, .tableWrap td > small { display: block; }
 .tableWrap td > strong { color: var(--ink); font-weight: 760; }

@@ -71,7 +71,7 @@ def test_a_complete_plan_has_no_problems() -> None:
 
     plan = [
         _milestone("Define", date(2026, 12, 15), 30),
-        _milestone("Go-live", date(2027, 2, 28), 70, benefits=True),
+        _milestone("Go-live", date(2027, 2, 28), 70),
     ]
 
     assert milestone_plan_problems(plan, date(2026, 12, 1), date(2027, 3, 31), "cost_saving") == []
@@ -90,8 +90,6 @@ def test_plan_problems_are_explained() -> None:
     assert "Every milestone needs a title." in problems
     assert "Every milestone needs a due date." in problems
     assert any("within the charter dates (Late)" in problem for problem in problems)
-    assert any("total 100% (now 60%)" in problem for problem in problems)
-    assert "Mark the one milestone after which benefits start." in problems
 
 
 def test_kpi_only_plans_need_no_benefit_start_but_allow_one() -> None:
@@ -101,3 +99,31 @@ def test_kpi_only_plans_need_no_benefit_start_but_allow_one() -> None:
 
     assert milestone_plan_problems(plan, None, None, "kpi_only") == []
     assert milestone_plan_problems([], None, None, "kpi_only") == ["Add at least one milestone."]
+
+
+def test_target_completion_must_be_after_the_start() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    from app.domains.ideas.schemas import ProjectCharterCommand
+
+    with pytest.raises(ValidationError, match="after the start date"):
+        ProjectCharterCommand(start_date=date(2027, 1, 1), target_completion_date=date(2027, 1, 1))
+    charter = ProjectCharterCommand(
+        start_date=date(2027, 1, 1), target_completion_date=date(2027, 1, 2)
+    )
+    assert charter.target_completion_date == date(2027, 1, 2)
+
+
+def test_milestone_owners_become_a_list_and_keep_older_single_owners() -> None:
+    import uuid
+
+    from app.domains.ideas.schemas import CharterMilestone
+
+    first, second = uuid.uuid4(), uuid.uuid4()
+    older = CharterMilestone(title="Pilot", owner_user_id=first)
+    assert older.owner_user_ids == [first]
+
+    shared = CharterMilestone(title="Roll out", owner_user_ids=[second, first, second])
+    assert shared.owner_user_ids == [second, first]
+    assert shared.owner_user_id == second

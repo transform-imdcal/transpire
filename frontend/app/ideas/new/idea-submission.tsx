@@ -12,7 +12,6 @@ import {
   Gauge,
   Info,
   Lightbulb,
-  LockKeyhole,
   Paperclip,
   Pencil,
   Route,
@@ -33,6 +32,7 @@ import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
 import { canContribute } from "@/lib/roles";
 import { GuidedTour, startTour, useTour } from "@/components/ui/guided-tour";
+import { queueFlashToast } from "@/components/ui/flash-toast";
 import { IdeaAttachments } from "@/components/ideas/idea-attachments";
 import { submitIdeaTourSteps, SUBMIT_IDEA_TOUR_VERSION } from "./submit-idea-tour";
 import styles from "./submission.module.css";
@@ -77,7 +77,7 @@ type EditableIdea = {
   idea_type: "kaizen" | "project"; project_category: string | null; project_subtype: string | null;
   site_id: string | null; department_id: string | null; category_id: string | null; subcategory_id: string | null;
   title: string; problem_statement: string; business_case: string; current_state: string; baseline_uom: string; target_state: string; target_uom: string; target_completion_date: string | null;
-  impacts: string[]; estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null;
+  impacts: string[]; estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; financial_currency?: string;
 };
 type FormState = {
   idea_type: "kaizen" | "project";
@@ -99,6 +99,7 @@ type FormState = {
   estimated_annual_saving: string;
   cost_avoidance: string;
   investment_required: string;
+  financial_currency: string;
 };
 
 const emptyCatalog: Catalog = {
@@ -129,6 +130,7 @@ const initialForm: FormState = {
   estimated_annual_saving: "",
   cost_avoidance: "",
   investment_required: "",
+  financial_currency: "INR",
 };
 const impacts = [
   { key: "safety", label: "S", name: "Safety", description: "Risk, ergonomics, and safe work" },
@@ -138,16 +140,28 @@ const impacts = [
   { key: "productivity", label: "P", name: "Productivity", description: "Capacity, effort, and output" },
 ];
 const projectSubtypes: Record<string, string[]> = {
-  "Lean Six Sigma": ["DMAIC", "DMADV"],
-  "Improvement Project": ["Operational", "Cross-functional"],
+  "Lean Six Sigma": ["White Belt", "Yellow Belt", "Green Belt"],
+  // Improvement projects don't take a sub-category.
+  "Improvement Project": [],
   // Capex sub-categories come from the workspace register (Administration → CAPEX sub-categories).
   "Capex Project": [],
 };
+const currencies = [
+  { code: "INR", symbol: "₹", name: "Indian rupee" },
+  { code: "USD", symbol: "$", name: "US dollar" },
+  { code: "EUR", symbol: "€", name: "Euro" },
+  { code: "GBP", symbol: "£", name: "British pound" },
+  { code: "AED", symbol: "AED", name: "UAE dirham" },
+  { code: "SGD", symbol: "S$", name: "Singapore dollar" },
+  { code: "JPY", symbol: "¥", name: "Japanese yen" },
+  { code: "CNY", symbol: "CN¥", name: "Chinese yuan" },
+];
+const symbolFor = (code: string) => currencies.find((item) => item.code === code)?.symbol ?? code;
 const stepCopy = [
-  { label: "Type & category", short: "Frame the opportunity" },
-  { label: "Idea details", short: "Explain the case" },
-  { label: "Impact", short: "Estimate the value" },
-  { label: "Review & submit", short: "Confirm the route" },
+  { label: "Type & category", short: "What kind of idea" },
+  { label: "Idea details", short: "Problem and solution" },
+  { label: "Impact", short: "Value it adds" },
+  { label: "Review & submit", short: "Check and send" },
 ];
 export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
   const router = useRouter();
@@ -160,7 +174,6 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof FormState, boolean>>>({});
-  const [submitted, setSubmitted] = useState<IdeaRecord | null>(null);
   const [fxRate, setFxRate] = useState<{ rate: string; rate_date: string; source: string } | null>(null);
   const [fxUnavailable, setFxUnavailable] = useState(false);
   const [resumeLoading, setResumeLoading] = useState(Boolean(resumeIdeaId));
@@ -244,6 +257,8 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
       ),
     [catalog.departments, form.site_id],
   );
+  const currencyCode = form.financial_currency || "INR";
+  const currencySymbol = symbolFor(currencyCode);
   const subcategories = useMemo(
     () => catalog.subcategories.filter((item) => item.parent_id === form.category_id),
     [catalog.subcategories, form.category_id],
@@ -256,13 +271,14 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
   const payback = Number(form.investment_required) > 0 && benefit > 0
     ? (Number(form.investment_required) / benefit) * 12
     : null;
-  const asUsd = (value: string) => value && fxRate
+  const asUsd = (value: string) => value && fxRate && form.financial_currency === "INR"
     ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(Number(value) * Number(fxRate.rate))
     : null;
 
   const subtypesFor = (projectCategory: string) => projectCategory === "Capex Project"
     ? (catalog.capex_subtypes ?? []).map((item) => item.name)
     : projectSubtypes[projectCategory] ?? [];
+  const needsSubtype = form.idea_type === "project" && subtypesFor(form.project_category).length > 0;
 
   const selectSubcategory = (id: string) => {
     const guidance = catalog.subcategories.find((item) => item.id === id)?.guidance;
@@ -279,6 +295,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
   const payload = () => ({
     ...form,
     draft_step: step,
+    project_subtype: needsSubtype ? form.project_subtype : "",
     site_id: form.site_id || null,
     department_id: form.department_id || null,
     category_id: form.category_id || null,
@@ -317,6 +334,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
   const ensureDraft = async () => draft?.id ?? (await saveDraft())?.id ?? null;
 
   const submit = async () => {
+    let leaving = false;
     setBusy("submit");
     setError("");
     setMessage("");
@@ -343,15 +361,19 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
         const body = (await response.json().catch(() => null)) as { detail?: string } | null;
         throw new Error(body?.detail ?? `The idea could not be ${correcting ? "resubmitted" : "submitted"}.`);
       }
-      setSubmitted((await response.json()) as IdeaRecord);
+      const result = (await response.json()) as IdeaRecord;
+      queueFlashToast(correcting ? `${result.reference} resubmitted to your approvers.` : `${result.reference} submitted. We'll let you know when your approvers decide.`);
+      leaving = true;
+      router.replace("/home");
     } catch (reason) {
       showError(reason instanceof Error ? reason.message : "The idea could not be submitted.");
     } finally {
-      setBusy("");
+      // Stay "Submitting…" while Home loads, so the button can't be pressed twice.
+      if (!leaving) setBusy("");
     }
   };
 
-  const tour = useTour("submit_idea", SUBMIT_IDEA_TOUR_VERSION, Boolean(session && canContribute(session.roles) && !resumeLoading && !submitted && step === 1));
+  const tour = useTour("submit_idea", SUBMIT_IDEA_TOUR_VERSION, Boolean(session && canContribute(session.roles) && !resumeLoading && step === 1));
 
   const goToStep = (target: number) => {
     setError("");
@@ -369,7 +391,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
     if (step === 1) {
       const missing: Partial<Record<keyof FormState, boolean>> = {};
       if (form.idea_type === "project" && !form.project_category) missing.project_category = true;
-      if (form.idea_type === "project" && !form.project_subtype) missing.project_subtype = true;
+      if (needsSubtype && !form.project_subtype) missing.project_subtype = true;
       if (!form.category_id) missing.category_id = true;
       if (!form.subcategory_id) missing.subcategory_id = true;
       if (Object.keys(missing).length) {
@@ -383,9 +405,11 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
       if (!form.title.trim()) missing.title = true;
       if (!form.problem_statement.trim()) missing.problem_statement = true;
       if (!form.business_case.trim()) missing.business_case = true;
+      if (!form.current_state.trim()) missing.current_state = true;
+      if (!form.target_state.trim()) missing.target_state = true;
       if (Object.keys(missing).length) {
         setFieldErrors(missing);
-        const firstId = missing.title ? "idea-title" : missing.problem_statement ? "problem-statement" : "business-case";
+        const firstId = missing.title ? "idea-title" : missing.problem_statement ? "problem-statement" : missing.business_case ? "business-case" : missing.current_state ? "current-state" : "target-state";
         return showError("Complete the highlighted idea details before continuing.", firstId);
       }
     }
@@ -400,33 +424,6 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
     return <main className={styles.loading}>Preparing your idea workspace…</main>;
   }
 
-  if (submitted) {
-    return (
-      <AdminShell
-        session={session}
-        active="submit"
-        eyebrow={draft?.status === "needs_correction" ? "Idea resubmitted" : "Idea submitted"}
-        title={draft?.status === "needs_correction" ? "Correction resubmitted" : "Idea submitted"}
-        description={`${submitted.reference} has been ${draft?.status === "needs_correction" ? "returned to its captured approval route" : "recorded against the published approval contract"}.`}
-      >
-        <section className={styles.success}>
-          <CheckCircle2 size={30} />
-          <div>
-            <p className={styles.successEyebrow}>{draft?.status === "needs_correction" ? "Correction submitted" : "Contribution recorded"}</p>
-            <h2>{draft?.status === "needs_correction" ? "The next approval round has started." : "Thank you for making improvement visible."}</h2>
-            <p>
-              {draft?.status === "needs_correction" ? "Earlier decisions and comments remain visible. Reviewers now act on a new round using the workflow version captured at first submission." : "Your idea is now available according to your organisation’s Idea Bank policy. Its approval route was fixed at submission, so future workflow changes will not alter this record."}
-            </p>
-            <div>
-              <Link href="/ideas">Open Idea Bank</Link>
-              <Link href="/ideas/new/v2">Submit another idea</Link>
-            </div>
-          </div>
-        </section>
-      </AdminShell>
-    );
-  }
-
   const showContinue = step < 4;
   const nextDestination = step < 4 ? stepCopy[step].label : "";
   const backDestination = step > 1 ? stepCopy[step - 2].label : "";
@@ -437,10 +434,10 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
       active="submit"
       eyebrow={draft?.status === "needs_correction" ? "Correction requested" : draft ? "Draft idea" : undefined}
       title={draft?.status === "needs_correction" ? `Correct ${draft.reference}` : draft ? `Continue ${draft.reference}` : "Submit an idea"}
-      description={draft?.status === "needs_correction" ? "Your original approval history stays unchanged." : undefined}
+      description={undefined}
       actions={<button type="button" className={styles.secondary} onClick={() => { if (step !== 1) goToStep(1); startTour("submit_idea"); }}><Compass size={16} aria-hidden="true" />How to submit</button>}
     >
-      {draft?.status === "needs_correction" ? <section className={styles.correctionBanner}><RotateCcw size={20} /><div><p>Approver feedback</p><h2>Correction required before approval can continue</h2><span>{correctionReason || "Review the approval timeline for the requested correction, update the idea, and resubmit it."}</span></div><Link href={`/ideas/${draft.id}?section=approval`}>View approval history</Link></section> : null}
+      {draft?.status === "needs_correction" ? <section className={styles.correctionBanner}><RotateCcw size={20} /><div><p>Approver feedback</p><h2>Changes requested</h2><span>{correctionReason || "Update the idea and resubmit it."}</span></div><Link href={`/ideas/${draft.id}#approval`}>View approval history</Link></section> : null}
       <nav className={styles.stepNavigation} aria-label="Idea submission progress">
         <ol className={styles.steps} data-tour="submit-steps">
           {stepCopy.map((item, index) => {
@@ -473,20 +470,15 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
             <SectionHeading
               id="step-one-title"
               icon={<Lightbulb size={20} />}
-              title="Start with context and classification."
-              description="The choices here determine which guidance appears and help the organisation route, compare, and learn from similar ideas."
+              title="What kind of idea is it?"
             />
 
-            <FormSection
+            {catalog.sites.length || catalog.departments.length ? <FormSection
               tour="submit-context"
               icon={<UserCircle2 size={18} />}
-              title="Submission context"
-              description={catalog.sites.length || catalog.departments.length ? "Where did you observe this opportunity?" : "Your name and workspace are attached automatically."}
+              title="Where does it happen?"
             >
-              <div className={styles.contextGrid}>
-                <ReadOnlyFact label="Submitted by" source="From profile" value={session.user.display_name} meta={session.user.email} />
-                <ReadOnlyFact label="Workspace" source="From workspace" value={session.tenant.name} meta="Current tenant" />
-                {catalog.sites.length || catalog.departments.length ? <>
+              <div className={styles.grid}>
                 <div className={styles.selectWithHelp}>
                   <SelectField
                     id="site"
@@ -497,11 +489,10 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                       setForm((current) => ({ ...current, site_id: value, department_id: "" }))
                     }
                     options={[
-                      { value: "", label: catalog.sites.length ? "Select a site" : "No sites configured", description: "Optional until employee-profile integration" },
+                      { value: "", label: catalog.sites.length ? "Select a site" : "No sites configured" },
                       ...catalog.sites.map((item) => ({ value: item.id, label: item.name, description: item.code })),
                     ]}
                   />
-                  <small>Choose where the current condition occurs.</small>
                 </div>
                 <div className={styles.selectWithHelp}>
                   <SelectField
@@ -512,21 +503,18 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                     onChange={(value) => update("department_id", value)}
                     disabled={!departments.length}
                     options={[
-                      { value: "", label: departments.length ? "Select a department" : "No departments available", description: form.site_id ? "Scoped to the selected site" : "Choose a site to narrow the list" },
+                      { value: "", label: departments.length ? "Select a department" : "Choose a site first" },
                       ...departments.map((item) => ({ value: item.id, label: item.name })),
                     ]}
                   />
-                  <small>Use the team that owns or experiences the process.</small>
                 </div>
-                </> : null}
               </div>
-            </FormSection>
+            </FormSection> : null}
 
             <FormSection
               tour="submit-type"
               icon={<Target size={18} />}
-              title="Improvement type"
-              description="Choose the delivery shape, not the perceived importance. Both types can create substantial value."
+              title="Kaizen or project?"
             >
               <div className={styles.typeChoice} role="radiogroup" aria-label="Improvement type">
                 <button
@@ -539,8 +527,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                   <span className={styles.radioDot} aria-hidden="true" />
                   <span className={styles.choiceCopy}>
                     <strong><Sparkles size={17} aria-hidden="true" />Kaizen</strong>
-                    <small>A focused, practical improvement that can usually be tested and adopted within the existing process.</small>
-                    <em>Best for: quick changes, local waste removal, standard-work improvements</em>
+                    <small>A quick, local improvement your team can try within the current process.</small>
                   </span>
                   
                 </button>
@@ -554,15 +541,13 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                   <span className={styles.radioDot} aria-hidden="true" />
                   <span className={styles.choiceCopy}>
                     <strong><Route size={17} aria-hidden="true" />Project</strong>
-                    <small>A structured improvement requiring coordinated delivery, formal analysis, investment, or cross-functional ownership.</small>
-                    <em>Best for: DMAIC, capital, compliance, or multi-team change</em>
+                    <small>A bigger change that needs a plan, investment or several teams.</small>
                   </span>
                   
                 </button>
               </div>
               {form.idea_type === "project" ? (
                 <div className={styles.progressiveBlock}>
-                  <div><Route size={17} /><p><strong>Project detail required</strong><span>These fields clarify the expected delivery method and governance.</span></p></div>
                   <div className={styles.grid}>
                     <SelectField
                       id="project-category"
@@ -574,9 +559,9 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                         setFieldErrors((current) => ({ ...current, project_category: false, project_subtype: false }));
                       }}
                       invalid={Boolean(fieldErrors.project_category)}
-                      options={[{ value: "", label: "Select a project category", description: "Choose the governing delivery approach" }, ...Object.keys(projectSubtypes).map((value) => ({ value, label: value }))]}
+                      options={[{ value: "", label: "Select a project category" }, ...Object.keys(projectSubtypes).map((value) => ({ value, label: value }))]}
                     />
-                    <SelectField
+                    {!form.project_category || needsSubtype ? <SelectField
                       id="project-subtype"
                       name="project_subtype"
                       label="Project subtype"
@@ -584,8 +569,8 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                       onChange={(value) => update("project_subtype", value)}
                       invalid={Boolean(fieldErrors.project_subtype)}
                       disabled={!form.project_category}
-                      options={[{ value: "", label: form.project_category ? "Select a project subtype" : "Choose a category first", description: "Refine the project route" }, ...subtypesFor(form.project_category).map((value) => ({ value, label: value }))]}
-                    />
+                      options={[{ value: "", label: form.project_category ? "Select a project subtype" : "Choose a category first" }, ...subtypesFor(form.project_category).map((value) => ({ value, label: value }))]}
+                    /> : null}
                   </div>
                 </div>
               ) : null}
@@ -594,8 +579,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
             <FormSection
               tour="submit-classification"
               icon={<Gauge size={18} />}
-              title="Improvement classification"
-              description="Category and subcategory connect the idea to TRANSPIRE’s shared Operational Excellence catalogue and unlock relevant writing guidance."
+              title="Area of improvement"
               required
             >
               <div className={styles.grid}>
@@ -610,9 +594,8 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                       setFieldErrors((current) => ({ ...current, category_id: false, subcategory_id: false }));
                     }}
                     invalid={Boolean(fieldErrors.category_id)}
-                    options={[{ value: "", label: "Select a category", description: "Choose the broad improvement theme" }, ...catalog.categories.map((item) => ({ value: item.id, label: item.name, description: item.guidance.source === "URS" ? "TRANSPIRE starter catalogue" : undefined }))]}
+                    options={[{ value: "", label: "Select a category" }, ...catalog.categories.map((item) => ({ value: item.id, label: item.name }))]}
                   />
-                  <small>Start with the broadest theme that describes the opportunity.</small>
                 </div>
                 <div className={styles.selectWithHelp}>
                   <SelectField
@@ -623,14 +606,11 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                     onChange={selectSubcategory}
                     invalid={Boolean(fieldErrors.subcategory_id)}
                     disabled={!form.category_id}
-                    options={[{ value: "", label: subcategories.length ? "Select a subcategory" : "Choose a category first", description: "This selection supplies tailored guidance" }, ...subcategories.map((item) => ({ value: item.id, label: item.name, description: item.guidance.kpi }))]}
+                    options={[{ value: "", label: subcategories.length ? "Select a subcategory" : "Choose a category first" }, ...subcategories.map((item) => ({ value: item.id, label: item.name, description: item.guidance.kpi }))]}
                   />
-                  <small>Choose the closest operational pattern; you can refine the narrative next.</small>
                 </div>
               </div>
-              {selectedSubcategory ? <GuidancePanel item={selectedSubcategory} /> : (
-                <aside className={styles.guidanceEmpty}><Info size={18} /><div><strong>Guidance will appear here</strong><p>Select a subcategory to see a title structure, typical problem pattern, business-case prompt, and KPI.</p></div></aside>
-              )}
+              {selectedSubcategory ? <GuidancePanel item={selectedSubcategory} /> : null}
             </FormSection>
           </section>
         ) : null}
@@ -640,19 +620,18 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
             <SectionHeading
               id="step-two-title"
               icon={<FileText size={20} />}
-              title="Make the opportunity easy to understand."
-              description="Write for someone who does not work beside the process every day. Use observable facts, explain the consequence, and define what better looks like."
+              title="Describe your idea"
             />
 
-            <FormSection icon={<Lightbulb size={18} />} title="Idea headline" description="Use a concise outcome-oriented title. The selected subcategory may have provided a starter structure; every word remains editable." required>
-              <Field label="Idea title" hint="Name the process or condition and the intended improvement." example="Example: Reduce tooling wait time during weekly line changeovers" required invalid={Boolean(fieldErrors.title)} count={`${form.title.length} / 120`}>
+            <FormSection icon={<Lightbulb size={18} />} title="Title" required>
+              <Field label="Idea title" example="e.g. Reduce tooling wait time during weekly changeovers" required invalid={Boolean(fieldErrors.title)} count={`${form.title.length} / 120`}>
                 <input id="idea-title" aria-invalid={Boolean(fieldErrors.title)} value={form.title} maxLength={120} placeholder="Describe the improvement in one clear line" onChange={(event) => update("title", event.target.value)} />
               </Field>
             </FormSection>
 
-            <FormSection icon={<FileText size={18} />} title="Current problem and improvement case" description="Separate what is happening now from why the organisation should act. This gives reviewers both operational evidence and decision context." required>
+            <FormSection icon={<FileText size={18} />} title="Problem and solution" required>
               <aside className={styles.fiveWOneH}>
-                <div><Sparkles size={18} /><p><strong>Use 5W1H to make the problem observable</strong><span>A strong statement can be verified by another person.</span></p></div>
+                <div><Sparkles size={18} /><p><strong>Tip: cover what, when, where, who, which and how</strong></p></div>
                 <ul>
                   <li><b>What</b><span>condition or failure</span></li>
                   <li><b>When</b><span>timing or frequency</span></li>
@@ -663,22 +642,22 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                 </ul>
               </aside>
               <div className={styles.grid}>
-                <Field label="Problem statement" hint="Describe the current condition without jumping directly to a solution." example="Example: During weekly changeovers, operators wait 18–25 minutes for verified tooling, delaying every first-off inspection." required invalid={Boolean(fieldErrors.problem_statement)} count={`${form.problem_statement.length} / 600`}>
+                <Field label="Problem statement" hint="What happens today?" example="e.g. Operators wait 18–25 minutes for tooling at every weekly changeover." required invalid={Boolean(fieldErrors.problem_statement)} count={`${form.problem_statement.length} / 600`}>
                   <textarea id="problem-statement" aria-invalid={Boolean(fieldErrors.problem_statement)} rows={8} value={form.problem_statement} maxLength={600} placeholder="What is happening, where, how often, and with what effect?" onChange={(event) => update("problem_statement", event.target.value)} />
                 </Field>
-                <Field label="Business case and proposed improvement" hint="Explain the proposed direction, expected benefit, and why the opportunity deserves attention." example="Include the operational benefit, risk reduction, customer effect, or capacity released." required invalid={Boolean(fieldErrors.business_case)} count={`${form.business_case.length} / 600`}>
+                <Field label="Proposed improvement" hint="What should change, and why is it worth it?" required invalid={Boolean(fieldErrors.business_case)} count={`${form.business_case.length} / 600`}>
                   <textarea id="business-case" aria-invalid={Boolean(fieldErrors.business_case)} rows={8} value={form.business_case} maxLength={600} placeholder="What should change, why is it worthwhile, and how might success be demonstrated?" onChange={(event) => update("business_case", event.target.value)} />
                 </Field>
               </div>
             </FormSection>
 
-            <FormSection icon={<Target size={18} />} title="Baseline and target condition" description="Quantify the gap when data is available. A useful target is specific enough to evaluate after implementation.">
+            <FormSection icon={<Target size={18} />} title="Before and after" required>
               <div className={styles.grid}>
-                <Field label="Current state / baseline" hint="State the present measure, rate, duration, or observed condition." example="Example: Average wait 22 minutes; first-pass yield 88%">
-                  <div className={styles.measureInput}><input value={form.current_state} placeholder="Describe the measurable starting point" onChange={(event) => update("current_state", event.target.value)} /><input aria-label="Baseline unit of measure" value={form.baseline_uom} maxLength={40} placeholder="UoM, e.g. min, %, kg" onChange={(event) => update("baseline_uom", event.target.value)} /></div>
+                <Field label="Current state" example="e.g. Average wait 22 min" required invalid={Boolean(fieldErrors.current_state)}>
+                  <div className={styles.measureInput}><input id="current-state" aria-invalid={Boolean(fieldErrors.current_state)} value={form.current_state} placeholder="Today" onChange={(event) => update("current_state", event.target.value)} /><input aria-label="Baseline unit of measure" value={form.baseline_uom} maxLength={40} placeholder="UoM, e.g. min, %, kg" onChange={(event) => update("baseline_uom", event.target.value)} /></div>
                 </Field>
-                <Field label="Target state" hint="Describe the intended future condition using the same measure where possible." example="Example: Average wait under 5 minutes; first-pass yield 93%">
-                  <div className={styles.measureInput}><input value={form.target_state} placeholder="Describe what successful improvement looks like" onChange={(event) => update("target_state", event.target.value)} /><input aria-label="Target unit of measure" value={form.target_uom} maxLength={40} placeholder="UoM, e.g. min, %, kg" onChange={(event) => update("target_uom", event.target.value)} /></div>
+                <Field label="Target state" example="e.g. Average wait under 5 min" required invalid={Boolean(fieldErrors.target_state)}>
+                  <div className={styles.measureInput}><input id="target-state" aria-invalid={Boolean(fieldErrors.target_state)} value={form.target_state} placeholder="After the change" onChange={(event) => update("target_state", event.target.value)} /><input aria-label="Target unit of measure" value={form.target_uom} maxLength={40} placeholder="UoM, e.g. min, %, kg" onChange={(event) => update("target_uom", event.target.value)} /></div>
                 </Field>
               </div>
             </FormSection>
@@ -691,11 +670,10 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
             <SectionHeading
               id="step-three-title"
               icon={<CircleDollarSign size={20} />}
-              title="Connect the idea to measurable value."
-              description="Select every affected SQDCP dimension and provide the best available estimates. Early estimates may be directional, but their basis should remain understandable."
+              title="What will it improve?"
             />
 
-            <FormSection icon={<Gauge size={18} />} title="SQDCP impact" description="Select all dimensions the idea is expected to improve. Reviewers use these signals to compare value beyond financial return." required>
+            <FormSection icon={<Gauge size={18} />} title="Impact areas (select all that apply)" required>
               <fieldset className={styles.impactSet} data-invalid={Boolean(fieldErrors.impacts)}>
                 <legend className={styles.visuallyHidden}>SQDCP impact dimensions</legend>
                 {impacts.map((impact) => {
@@ -711,26 +689,36 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
               </fieldset>
             </FormSection>
 
-            <FormSection icon={<WalletCards size={18} />} title="Financial estimate" description="Use annualised values in Indian rupees. Enter zero only when the value has been assessed and is genuinely zero; otherwise leave the field blank.">
+            <FormSection icon={<WalletCards size={18} />} title="Financial estimate (leave blank if unknown)">
+              <div className={styles.currencyRow}>
+                <SelectField
+                  id="financial-currency"
+                  name="financial_currency"
+                  label="Currency"
+                  value={form.financial_currency}
+                  onChange={(value) => update("financial_currency", value)}
+                  options={currencies.map((item) => ({ value: item.code, label: `${item.code} · ${item.name}` }))}
+                />
+              </div>
               <div className={styles.gridThree}>
-                <Field label="Estimated annual saving" hint="Recurring reduction in operating cost after implementation." example="₹ per year">
-                  <div className={styles.moneyInput}><span>₹</span><input aria-label="Estimated annual saving in rupees" type="number" min="0" inputMode="decimal" value={form.estimated_annual_saving} placeholder="0" onChange={(event) => update("estimated_annual_saving", event.target.value)} /></div>{asUsd(form.estimated_annual_saving) ? <small className={styles.usdValue}>≈ {asUsd(form.estimated_annual_saving)} USD</small> : null}
+                <Field label="Annual saving" example={`${currencyCode} per year`}>
+                  <div className={styles.moneyInput}><span>{currencySymbol}</span><input aria-label={`Estimated annual saving in ${currencyCode}`} type="number" min="0" inputMode="decimal" value={form.estimated_annual_saving} placeholder="0" onChange={(event) => update("estimated_annual_saving", event.target.value)} /></div>{asUsd(form.estimated_annual_saving) ? <small className={styles.usdValue}>≈ {asUsd(form.estimated_annual_saving)} USD</small> : null}
                 </Field>
-                <Field label="Annual cost avoidance" hint="Expected future cost prevented by implementing the idea." example="₹ per year">
-                  <div className={styles.moneyInput}><span>₹</span><input aria-label="Annual cost avoidance in rupees" type="number" min="0" inputMode="decimal" value={form.cost_avoidance} placeholder="0" onChange={(event) => update("cost_avoidance", event.target.value)} /></div>{asUsd(form.cost_avoidance) ? <small className={styles.usdValue}>≈ {asUsd(form.cost_avoidance)} USD</small> : null}
+                <Field label="Annual cost avoidance" example={`${currencyCode} per year`}>
+                  <div className={styles.moneyInput}><span>{currencySymbol}</span><input aria-label={`Annual cost avoidance in ${currencyCode}`} type="number" min="0" inputMode="decimal" value={form.cost_avoidance} placeholder="0" onChange={(event) => update("cost_avoidance", event.target.value)} /></div>{asUsd(form.cost_avoidance) ? <small className={styles.usdValue}>≈ {asUsd(form.cost_avoidance)} USD</small> : null}
                 </Field>
-                <Field label="Investment required" hint="One-time expenditure needed to implement the improvement." example="₹ one time">
-                  <div className={styles.moneyInput}><span>₹</span><input aria-label="Investment required in rupees" type="number" min="0" inputMode="decimal" value={form.investment_required} placeholder="0" onChange={(event) => update("investment_required", event.target.value)} /></div>{asUsd(form.investment_required) ? <small className={styles.usdValue}>≈ {asUsd(form.investment_required)} USD</small> : null}
+                <Field label="Investment required" example={`${currencyCode} one time`}>
+                  <div className={styles.moneyInput}><span>{currencySymbol}</span><input aria-label={`Investment required in ${currencyCode}`} type="number" min="0" inputMode="decimal" value={form.investment_required} placeholder="0" onChange={(event) => update("investment_required", event.target.value)} /></div>{asUsd(form.investment_required) ? <small className={styles.usdValue}>≈ {asUsd(form.investment_required)} USD</small> : null}
                 </Field>
               </div>
-              <p className={styles.fxNote}>{fxRate ? `USD equivalents use the ${fxRate.source} rate dated ${new Date(`${fxRate.rate_date}T00:00:00`).toLocaleDateString()}. The dated rate is fixed when the idea is submitted.` : fxUnavailable ? "USD conversion is temporarily unavailable. INR estimates can still be saved and submitted." : "Loading the latest INR to USD reference rate…"}</p>
+              <p className={styles.fxNote}>{form.financial_currency !== "INR" ? "" : fxRate ? `USD at the ${fxRate.source} rate of ${new Date(`${fxRate.rate_date}T00:00:00`).toLocaleDateString()}.` : fxUnavailable ? "USD conversion is unavailable right now." : ""}</p>
               <div className={styles.payback} data-calculated={payback !== null}>
                 {payback === null ? <CircleDollarSign size={20} /> : <CheckCircle2 size={20} />}
-                <div><span>Indicative payback</span><strong>{payback === null ? "Add investment and annual benefit to calculate" : `${payback.toFixed(1)} months`}</strong><small>Calculated as investment ÷ annual saving and avoidance × 12. Final validation belongs to the approval process.</small></div>
+                <div><span>Indicative payback</span><strong>{payback === null ? "Add investment and a saving to calculate" : `${payback.toFixed(1)} months`}</strong></div>
               </div>
             </FormSection>
 
-            <FormSection icon={<Paperclip size={18} />} title="Supporting documents" description="Attach photographs, process maps, calculations or baseline reports that back up the case. Reviewers see each file's first page at a glance.">
+            <FormSection icon={<Paperclip size={18} />} title="Supporting documents (photos, calculations, reports)">
               <IdeaAttachments ideaId={draft?.id ?? null} ensureIdea={ensureDraft} editable />
             </FormSection>
           </section>
@@ -741,20 +729,17 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
             <SectionHeading
               id="step-four-title"
               icon={<Check size={20} />}
-              title="Confirm the story and its approval route."
-              description="Review this as the first approver will see it. Correct unclear context now; submission fixes the published workflow version to this idea."
+              title="Review and submit"
             />
 
             <div className={styles.readyBanner} data-ready={Boolean(catalog.approval_contract)}>
               {catalog.approval_contract ? <CheckCircle2 size={24} /> : <Info size={24} />}
-              <div><strong>{catalog.approval_contract ? "Ready to submit" : "Approval contract unavailable"}</strong><p>{catalog.approval_contract ? `This idea will enter ${catalog.approval_contract.name}, version ${catalog.approval_contract.version}, when submitted.` : "A Tenant Admin must publish an approval contract before this idea can be submitted. You can still save the draft."}</p></div>
+              <div><strong>{catalog.approval_contract ? "Ready to submit" : "Approvals not set up"}</strong><p>{catalog.approval_contract ? "Check the details below, then submit." : "Approvals aren't set up yet. Save a draft and ask a Workspace Admin."}</p></div>
             </div>
 
             <div className={styles.reviewLayout}><div>
-            <ReviewGroup title="Submitter and classification" description="Identity, workspace, location, and catalogue context." onEdit={() => goToStep(1)}>
+            <ReviewGroup title="Type and category" onEdit={() => goToStep(1)}>
               <div className={styles.reviewGrid}>
-                <ReviewFact label="Submitted by" value={session.user.display_name} meta={session.user.email} />
-                <ReviewFact label="Workspace" value={session.tenant.name} />
                 <ReviewFact label="Idea type" value={titleCase(form.idea_type)} meta={form.idea_type === "project" ? [form.project_category, form.project_subtype].filter(Boolean).join(" · ") : "Focused improvement"} />
                 <ReviewFact label="Location" value={[selectedSite?.name, selectedDepartment?.name].filter(Boolean).join(" · ") || "Not provided"} />
                 <ReviewFact label="Category" value={selectedCategory?.name ?? "Not provided"} />
@@ -762,49 +747,49 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
               </div>
             </ReviewGroup>
 
-            <ReviewGroup title="Idea details" description="The operational story reviewers will evaluate." onEdit={() => goToStep(2)}>
-              <div className={styles.reviewTitle}><span>Idea title</span><strong>{form.title}</strong><small>{draft?.reference ?? "Reference assigned when the draft is first saved"}</small></div>
+            <ReviewGroup title="Idea details" onEdit={() => goToStep(2)}>
+              <div className={styles.reviewTitle}><span>Idea title</span><strong>{form.title}</strong>{draft ? <small>{draft.reference}</small> : null}</div>
               <div className={styles.reviewNarrative}>
                 <ReviewFact label="Problem statement" value={form.problem_statement} />
-                <ReviewFact label="Business case and proposed improvement" value={form.business_case} />
+                <ReviewFact label="Proposed improvement" value={form.business_case} />
               </div>
               <div className={styles.reviewGrid}>
-                <ReviewFact label="Current state / baseline" value={[form.current_state, form.baseline_uom].filter(Boolean).join(" · ") || "Not provided"} />
+                <ReviewFact label="Current state" value={[form.current_state, form.baseline_uom].filter(Boolean).join(" · ") || "Not provided"} />
                 <ReviewFact label="Target state" value={[form.target_state, form.target_uom].filter(Boolean).join(" · ") || "Not provided"} />
               </div>
             </ReviewGroup>
 
-            <ReviewGroup title="Expected impact" description="SQDCP dimensions and directional financial value." onEdit={() => goToStep(3)}>
+            <ReviewGroup title="Impact" onEdit={() => goToStep(3)}>
               <div className={styles.reviewImpacts}>{form.impacts.map((key) => { const impact = impacts.find((item) => item.key === key); return impact ? <span key={key}><b>{impact.label}</b>{impact.name}</span> : null; })}</div>
               <div className={styles.reviewGrid}>
-                <ReviewFact label="Estimated annual saving" value={formatCurrency(form.estimated_annual_saving)} meta={asUsd(form.estimated_annual_saving) ?? undefined} />
-                <ReviewFact label="Annual cost avoidance" value={formatCurrency(form.cost_avoidance)} meta={asUsd(form.cost_avoidance) ?? undefined} />
-                <ReviewFact label="Investment required" value={formatCurrency(form.investment_required)} meta={asUsd(form.investment_required) ?? undefined} />
+                <ReviewFact label="Annual saving" value={formatCurrency(form.estimated_annual_saving, currencyCode)} meta={asUsd(form.estimated_annual_saving) ?? undefined} />
+                <ReviewFact label="Annual cost avoidance" value={formatCurrency(form.cost_avoidance, currencyCode)} meta={asUsd(form.cost_avoidance) ?? undefined} />
+                <ReviewFact label="Investment required" value={formatCurrency(form.investment_required, currencyCode)} meta={asUsd(form.investment_required) ?? undefined} />
                 <ReviewFact label="Indicative payback" value={payback === null ? "Not calculated" : `${payback.toFixed(1)} months`} />
               </div>
             </ReviewGroup>
 
-            {draft ? <ReviewGroup title="Supporting documents" description="Files reviewers will see with this idea." onEdit={() => goToStep(3)}>
+            {draft ? <ReviewGroup title="Supporting documents" onEdit={() => goToStep(3)}>
               <IdeaAttachments ideaId={draft.id} editable={false} />
             </ReviewGroup> : null}
 
             </div>
-            <ReviewGroup title="Approval workflow" description="The published contract that will be fixed to this idea at submission." tinted>
+            <ReviewGroup title="Who will approve it" tinted>
               {catalog.approval_contract ? (
                 <div className={styles.workflowHeader}>
-                  <div><Route size={20} /><p><strong>{catalog.approval_contract.name} · Version {catalog.approval_contract.version}</strong><span>{catalog.approval_contract.description || "The organisation’s published idea approval contract."}</span></p></div>
+                  <div><Route size={20} /><p><strong>{catalog.approval_contract.name}</strong>{catalog.approval_contract.description ? <span>{catalog.approval_contract.description}</span> : null}</p></div>
                   <ol className={styles.workflow}>
                     {catalog.approval_contract.stages.map((stage, index) => (
                       <li key={stage.key}>
                         <span className={styles.stageNumber}>{index + 1}</span>
-                        <div><strong>{stage.name}</strong><p>{stage.assignee_name ?? `Assigned by role: ${titleCase(stage.approver_role)}`}</p><small>{stage.assignee_email ?? "Resolved when the stage begins"}</small></div>
+                        <div><strong>{stage.name}</strong><p>{stage.assignee_name ?? titleCase(stage.approver_role)}</p>{stage.assignee_email ? <small>{stage.assignee_email}</small> : null}</div>
                         <div className={styles.stageMeta}><span data-status={stage.assignee_status ?? "role"}>{stage.assignee_status ? titleCase(stage.assignee_status) : "Role based"}</span><small><Clock3 size={13} />{formatSla(stage.sla_hours)}</small></div>
                       </li>
                     ))}
                   </ol>
-                  <p className={styles.workflowOutcome}><Check size={16} />All required stages complete → idea approved for the next operational action.</p>
+                  <p className={styles.workflowOutcome}><Check size={16} />Once every stage approves, you start the project charter.</p>
                 </div>
-              ) : <div className={styles.missingWorkflow}><Info size={18} /><p>No published approval workflow is currently available. Save this idea as a draft and contact a Tenant Admin.</p></div>}
+              ) : <div className={styles.missingWorkflow}><Info size={18} /><p>Approvals aren’t set up yet. Save a draft and ask a Workspace Admin.</p></div>}
             </ReviewGroup></div>
           </section>
         ) : null}
@@ -835,29 +820,25 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
   );
 }
 
-function SectionHeading({ id, icon, title, description }: { id: string; icon: ReactNode; title: string; description: string }) {
-  return <header className={styles.sectionHeading}><span>{icon}</span><div><h2 id={id}>{title}</h2><small>{description}</small></div></header>;
+function SectionHeading({ id, icon, title }: { id: string; icon: ReactNode; title: string }) {
+  return <header className={styles.sectionHeading}><span>{icon}</span><div><h2 id={id}>{title}</h2></div></header>;
 }
 
-function FormSection({ icon, title, description, required = false, tour, children }: { icon: ReactNode; title: string; description: string; required?: boolean; tour?: string; children: ReactNode }) {
-  return <section className={styles.formSection} data-tour={tour}><header><span>{icon}</span><div><div><h3>{title}</h3>{required ? <b>Required section</b> : null}</div><p>{description}</p></div></header><div className={styles.sectionBody}>{children}</div></section>;
+function FormSection({ icon, title, description, required = false, tour, children }: { icon: ReactNode; title: string; description?: string; required?: boolean; tour?: string; children: ReactNode }) {
+  return <section className={styles.formSection} data-tour={tour}><header><span>{icon}</span><div><div><h3>{title}</h3>{required ? <b>Required</b> : null}</div>{description ? <p>{description}</p> : null}</div></header><div className={styles.sectionBody}>{children}</div></section>;
 }
 
 function Field({ label, hint, example, count, required = false, invalid = false, children }: { label: string; hint?: string; example?: string; count?: string; required?: boolean; invalid?: boolean; children: ReactNode }) {
   return <label className={styles.field} data-invalid={invalid}><span><strong>{label}</strong>{required ? <b>Required</b> : <em>Optional</em>}</span>{hint ? <small>{hint}</small> : null}{children}<span className={styles.fieldMeta}>{example ? <i>{example}</i> : <i />}{count ? <em>{count}</em> : null}</span></label>;
 }
 
-function ReadOnlyFact({ label, source, value, meta }: { label: string; source: string; value: string; meta?: string }) {
-  return <div className={styles.readOnlyFact}><span>{label}</span><div><LockKeyhole size={15} aria-hidden="true" /><strong>{value}</strong><small>{source}</small></div>{meta ? <small>{meta}</small> : null}</div>;
-}
-
 function GuidancePanel({ item }: { item: Item }) {
   const guidance = item.guidance;
-  return <aside className={styles.guidance}><div className={styles.guidanceLead}><Sparkles size={19} /><div><strong>Starter guidance for {item.name}</strong><p>TRANSPIRE has pre-filled empty narrative fields from this pattern. Treat the content as a prompt and replace it with evidence from your situation.</p></div></div><dl><div><dt>Title structure</dt><dd>{guidance.title_template || "Describe the process and intended improvement"}</dd></div><div><dt>Typical problem</dt><dd>{guidance.problem || "Explain the observable current condition"}</dd></div><div><dt>Business-case direction</dt><dd>{guidance.business_case || "Connect the change to measurable operational value"}</dd></div><div><dt>Typical KPI</dt><dd>{guidance.kpi || "Select the measure that best demonstrates improvement"}</dd></div></dl></aside>;
+  return <aside className={styles.guidance}><div className={styles.guidanceLead}><Sparkles size={19} /><div><strong>Tips for {item.name}</strong><p>We’ve pre-filled empty fields with a starting point. Replace it with your own facts.</p></div></div><dl><div><dt>Title structure</dt><dd>{guidance.title_template || "Describe the process and intended improvement"}</dd></div><div><dt>Typical problem</dt><dd>{guidance.problem || "Explain the observable current condition"}</dd></div><div><dt>Business-case direction</dt><dd>{guidance.business_case || "Connect the change to measurable operational value"}</dd></div><div><dt>Typical KPI</dt><dd>{guidance.kpi || "Select the measure that best demonstrates improvement"}</dd></div></dl></aside>;
 }
 
-function ReviewGroup({ title, description, onEdit, tinted = false, children }: { title: string; description: string; onEdit?: () => void; tinted?: boolean; children: ReactNode }) {
-  return <section className={styles.reviewGroup} data-tinted={tinted}><header><div><h3>{title}</h3><p>{description}</p></div>{onEdit ? <button type="button" onClick={onEdit}><Pencil size={14} />Edit section</button> : null}</header><div>{children}</div></section>;
+function ReviewGroup({ title, description, onEdit, tinted = false, children }: { title: string; description?: string; onEdit?: () => void; tinted?: boolean; children: ReactNode }) {
+  return <section className={styles.reviewGroup} data-tinted={tinted}><header><div><h3>{title}</h3>{description ? <p>{description}</p> : null}</div>{onEdit ? <button type="button" onClick={onEdit}><Pencil size={14} />Edit</button> : null}</header><div>{children}</div></section>;
 }
 
 function ReviewFact({ label, value, meta }: { label: string; value: string; meta?: string }) {
@@ -868,9 +849,9 @@ function titleCase(value: string) {
   return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-function formatCurrency(value: string) {
+function formatCurrency(value: string, currency: string) {
   if (!value) return "Not provided";
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(Number(value));
+  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", { style: "currency", currency, maximumFractionDigits: 0 }).format(Number(value));
 }
 
 function formatSla(hours: number) {
@@ -899,5 +880,6 @@ function toFormState(idea: EditableIdea): FormState {
     estimated_annual_saving: idea.estimated_annual_saving === null ? "" : String(idea.estimated_annual_saving),
     cost_avoidance: idea.cost_avoidance === null ? "" : String(idea.cost_avoidance),
     investment_required: idea.investment_required === null ? "" : String(idea.investment_required),
+    financial_currency: idea.financial_currency || "INR",
   };
 }

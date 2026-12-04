@@ -13,7 +13,7 @@
 .brand img { width:10rem; height:auto; }
 .signIn { display:inline-flex; min-height:2.75rem; align-items:center; padding:0 1.25rem; border-radius:999px; background:var(--navy); color:var(--paper); font-size:.92rem; font-weight:650; }
 
-.layout { display:grid; gap:2.5rem; max-width:var(--max); margin:0 auto; padding:clamp(3rem,6vw,4.5rem) var(--gutter) clamp(4rem,8vw,6rem); }
+.layout { display:grid; grid-template-columns:minmax(0,1fr); gap:2.5rem; max-width:var(--max); margin:0 auto; padding:clamp(3rem,6vw,4.5rem) var(--gutter) clamp(4rem,8vw,6rem); }
 .titleBlock { max-width:48rem; }
 .kicker { display:flex; align-items:center; gap:.65rem; margin:0 0 1.2rem; color:var(--kicker); font-size:.86rem; font-weight:650; }
 .kicker::before { width:1.8rem; height:2px; background:var(--red); content:""; }
@@ -27,7 +27,7 @@
 .toc a { display:inline-block; padding:.25rem 0; color:var(--ink); }
 .toc a:hover { color:var(--blue); }
 
-.body { display:grid; gap:2.75rem; min-width:0; max-width:68ch; }
+.body { display:grid; grid-template-columns:minmax(0,1fr); gap:2.75rem; min-width:0; max-width:68ch; }
 .body section { scroll-margin-top:1.5rem; }
 .body h2 { margin:0 0 .9rem; font-size:1.4rem; font-weight:750; letter-spacing:-.02em; line-height:1.2; }
 .body p,.body li,.body dd { color:var(--ink-soft); line-height:1.7; }

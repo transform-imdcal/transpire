@@ -1,3 +1,5 @@
+.bare { display: grid; gap: .75rem; }
+.bareSummary { margin: 0; color: var(--muted); font-size: var(--tp-text-sm); }
 .panel { display: grid; gap: 1rem; border: 1px solid var(--line); border-radius: .5rem; margin-top: 1.25rem; padding: 1.1rem 1.15rem; background: var(--tp-surface); }
 .panel > header { display: flex; align-items: flex-start; gap: .75rem; }
 .panel h2, .panel h3 { margin: 0; font-size: var(--tp-text-lg); font-weight: 800; }

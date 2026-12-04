@@ -155,9 +155,22 @@ async def test_idea_attachment_lifecycle(tmp_path: Path) -> None:
 
             preview = await owner.get(f"{prefix}/ideas/{idea_id}/attachments/{pdf_id}/preview")
             assert preview.status_code == 200 and preview.headers["content-type"] == "image/webp"
-            content = await owner.get(f"{prefix}/ideas/{idea_id}/attachments/{pdf_id}/download")
-            assert content.status_code == 200 and content.content.startswith(b"%PDF-")
-            assert content.headers["content-disposition"].startswith("attachment;")
+            # Files are view-only: the original can't be fetched, only watermarked pages.
+            for variant in ("download", "content"):
+                blocked = await owner.get(
+                    f"{prefix}/ideas/{idea_id}/attachments/{pdf_id}/{variant}"
+                )
+                assert blocked.status_code in (404, 422)
+            page = await owner.get(
+                f"{prefix}/ideas/{idea_id}/attachments/{pdf_id}/pages/1",
+                params={"tz": "Asia/Kolkata"},
+            )
+            assert page.status_code == 200 and page.headers["content-type"] == "image/jpeg"
+            assert (
+                page.content.startswith(b"\xff\xd8") and page.headers["cache-control"] == "no-store"
+            )
+            beyond = await owner.get(f"{prefix}/ideas/{idea_id}/attachments/{pdf_id}/pages/2")
+            assert beyond.status_code == 404
 
             image = await _upload(owner, prefix, h, idea_id, "photo.png", _png(), "image/png")
             assert image.status_code == 200 and image.json()["has_preview"] is True
@@ -218,7 +231,7 @@ async def test_idea_attachment_lifecycle(tmp_path: Path) -> None:
                 f"{prefix}/ideas/{idea_id}/attachments/{pdf_id}", headers=h
             )
             assert removed.status_code == 204
-            gone = await owner.get(f"{prefix}/ideas/{idea_id}/attachments/{pdf_id}/content")
+            gone = await owner.get(f"{prefix}/ideas/{idea_id}/attachments/{pdf_id}/pages/0")
             assert gone.status_code == 404
 
         # Another workspace's admin cannot reach these files, even by guessing IDs.

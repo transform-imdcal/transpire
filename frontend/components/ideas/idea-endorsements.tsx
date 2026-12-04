@@ -26,7 +26,8 @@ const errorText = async (response: Response, fallback: string) =>
  * Endorsements on an idea: who backs it, the owner's requests, and the viewer's own answer.
  * Support only; nothing here changes the approval route.
  */
-export function IdeaEndorsements({ ideaId, viewerId, headingLevel = 2 }: { ideaId: string; viewerId: string; headingLevel?: 2 | 3 }) {
+/** `bare` drops the panel's own box and heading, for a page section that already names it. */
+export function IdeaEndorsements({ ideaId, viewerId, headingLevel = 2, bare = false }: { ideaId: string; viewerId: string; headingLevel?: 2 | 3; bare?: boolean }) {
   const headingId = useId();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [error, setError] = useState("");
@@ -50,14 +51,14 @@ export function IdeaEndorsements({ ideaId, viewerId, headingLevel = 2 }: { ideaI
   const Heading = headingLevel === 2 ? "h2" : "h3";
 
   return (
-    <section className={styles.panel} aria-labelledby={headingId}>
-      <header>
+    <section className={bare ? styles.bare : styles.panel} aria-labelledby={bare ? undefined : headingId} aria-label={bare ? "Endorsements" : undefined}>
+      {bare ? <p className={styles.bareSummary}>{panel.endorsed_count ? `${panel.endorsed_count} ${panel.endorsed_count === 1 ? "colleague backs" : "colleagues back"} this idea.` : "No endorsements yet."}</p> : <header>
         <span className={styles.icon} aria-hidden="true"><HandHeart size={18} /></span>
         <div>
           <Heading id={headingId}>Endorsements</Heading>
           <p>{panel.endorsed_count ? `${panel.endorsed_count} ${panel.endorsed_count === 1 ? "colleague backs" : "colleagues back"} this idea.` : "No endorsements yet."} Endorsements show support; they don&apos;t approve or block anything.</p>
         </div>
-      </header>
+      </header>}
 
       {mine ? <MyAnswer ideaId={ideaId} endorsement={mine} onDone={load} /> : null}
 

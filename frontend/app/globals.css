@@ -17,6 +17,11 @@
   --paper: oklch(98.2% .006 240);
   --tp-surface: oklch(100% 0 0);
   --field: oklch(98.5% .006 240);
+  --topbar-h: 3.5rem;
+  /* Fill-in controls: a white well with a clearly visible edge, so it's obvious where to type. */
+  --input-bg: oklch(100% 0 0);
+  --input-line: oklch(78% .03 245);
+  --input-shadow: inset 0 1px 2px oklch(25% .03 250 / .06);
   --panel: oklch(95.5% .012 242);
   --hover: oklch(94.5% .02 242);
   --line: oklch(88% .018 242);
@@ -36,6 +41,14 @@
   --tp-danger: oklch(44% .14 23); --tp-danger-soft: oklch(95% .035 23); --tp-danger-line: oklch(79% .075 23);
   --shadow-color: oklch(25% .05 254 / .12);
 
+  /* Stage colours: one hue per step from idea to impact, used wherever stages appear.
+     Red, amber and green stay reserved for status (RAG), so stages never use them. */
+  --stage-idea: oklch(52% .19 295); --stage-idea-soft: oklch(95.5% .03 295);
+  --stage-approval: oklch(50% .15 252); --stage-approval-soft: oklch(95.5% .03 252);
+  --stage-charter: oklch(50% .12 195); --stage-charter-soft: oklch(95.5% .03 195);
+  --stage-delivery: oklch(52% .17 42); --stage-delivery-soft: oklch(95.5% .04 55);
+  --stage-impact: oklch(64% .14 90); --stage-impact-soft: oklch(96% .05 90);
+
   /* Type scale: 13 / 14 / 16 / 18px. Nothing in the app goes below 13px. */
   --tp-text-xs: .8125rem; --tp-text-sm: .875rem; --tp-text-md: 1rem; --tp-text-lg: 1.125rem;
   --tp-control-label: .875rem; --tp-control-value: .9375rem; --tp-control-hint: .8125rem; --tp-control-chip: .8125rem;
@@ -52,6 +65,9 @@ html[data-theme="dark"] {
   --paper: oklch(17% .028 255);
   --tp-surface: oklch(21% .032 255);
   --field: oklch(19% .03 255);
+  --input-bg: oklch(15.5% .026 255);
+  --input-line: oklch(45% .045 248);
+  --input-shadow: inset 0 1px 2px oklch(0% 0 0 / .3);
   --panel: oklch(24.5% .034 255);
   --hover: oklch(27% .04 252);
   --line: oklch(32% .034 252);
@@ -67,6 +83,11 @@ html[data-theme="dark"] {
   --tp-warning: oklch(84% .12 82); --tp-warning-soft: oklch(29% .05 80); --tp-warning-line: oklch(50% .08 80);
   --tp-danger: oklch(78% .13 23); --tp-danger-soft: oklch(28% .06 23); --tp-danger-line: oklch(48% .1 23);
   --shadow-color: oklch(5% .02 254 / .5);
+  --stage-idea: oklch(78% .13 295); --stage-idea-soft: oklch(30% .07 295);
+  --stage-approval: oklch(76% .11 252); --stage-approval-soft: oklch(30% .06 252);
+  --stage-charter: oklch(78% .11 195); --stage-charter-soft: oklch(29% .05 195);
+  --stage-delivery: oklch(72% .14 45); --stage-delivery-soft: oklch(31% .06 50);
+  --stage-impact: oklch(86% .13 92); --stage-impact-soft: oklch(31% .06 85);
 }
 
 * {
@@ -141,3 +162,8 @@ input {
     transition: none;
   }
 }
+
+/* App frame: room for the navigation. Desktop has a fixed sidebar (collapsible) and no top bar. */
+:root { --nav-w: 15.5rem; }
+html[data-nav="collapsed"] { --nav-w: 4.5rem; }
+@media (min-width: 64rem) { :root { --topbar-h: 0px; } }

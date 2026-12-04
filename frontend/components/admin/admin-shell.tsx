@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { AppSidebar, type AppRoute } from "@/components/app/app-sidebar";
+import { FlashToast } from "@/components/ui/flash-toast";
 import { adminBreadcrumb, isAdminRoute } from "./admin-nav";
 import type { SessionIdentity } from "@/lib/api";
 import styles from "./admin-shell.module.css";
@@ -18,6 +19,7 @@ export function AppFrame({ session, active, children }: AppFrameProps) {
     <div className={styles.app} data-area={isAdminRoute(active) ? "admin" : "workspace"}>
       <AppSidebar session={session} active={active} />
       <main className={styles.main} id="main-content">{children}</main>
+      <FlashToast />
     </div>
   );
 }
@@ -36,6 +38,8 @@ export function AdminShell({ session, active, eyebrow, title, description, actio
     <AppFrame session={session} active={active}>
       <header className={styles.pageHeader}>
         <div>
+          {/* Administration has real depth, so it shows a breadcrumb; workspace pages are one level
+              below the top bar, which already marks where you are. */}
           {isAdminRoute(active)
             ? <nav className={styles.breadcrumb} aria-label="Breadcrumb"><ol>{adminBreadcrumb(active).map((crumb) => <li key={crumb}>{crumb}</li>)}</ol></nav>
             : eyebrow ? <p>{eyebrow}</p> : null}

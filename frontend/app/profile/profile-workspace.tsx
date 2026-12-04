@@ -97,11 +97,11 @@ export function ProfileWorkspace() {
 
   if (sessionLoading || !session || !profile || !settings) return <main className={styles.loading} aria-busy="true">Preparing your profile…</main>;
 
-  return <AdminShell session={session} active="profile" title="Profile" description="Keep your identity current, choose how TRANSPIRE communicates with you, and see the improvement habit you are building.">
+  return <AdminShell session={session} active="profile" title="Profile">
     {notice ? <DismissibleNotice tone={notice.tone} onDismiss={() => setNotice(null)}>{notice.text}</DismissibleNotice> : null}
     <form className={styles.layout} onSubmit={(event) => void save(event)}>
       <div className={styles.stack}>
-        <SectionCard icon={<UserRound size={17} />} title="How you appear in TRANSPIRE" description="Your photo and name help colleagues recognise you across ideas and approvals.">
+        <SectionCard icon={<UserRound size={17} />} title="Your details">
           <div className={styles.identity}>
             <div className={styles.profileHeader}><ProfileAvatar name={name || profile.display_name} size="large" hasPhoto={profile.has_photo} /><div><strong>{name || profile.display_name}</strong><div className={styles.photoActions}><label><Camera size={16} />{profile.has_photo ? "Replace photo" : "Add photo"}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void uploadPhoto(event.target.files?.[0]); event.target.value = ""; }} /></label>{profile.has_photo ? <button type="button" onClick={() => void removePhoto()} disabled={Boolean(busy)}><Trash2 size={16} />Remove</button> : null}</div><small>JPEG, PNG, or WebP. Maximum 2 MB.</small></div></div>
             <div className={styles.fields}>
@@ -111,7 +111,7 @@ export function ProfileWorkspace() {
             <dl className={styles.facts}><div><dt>Organisation</dt><dd>{profile.tenant_name}</dd></div><div><dt>Access</dt><dd>{roleNames(profile.roles)}</dd></div></dl>
           </div>
         </SectionCard>
-        <SectionCard icon={<BellRing size={17} />} title="Notifications and workspace" description="Choose how TRANSPIRE communicates with you and how lists appear.">
+        <SectionCard icon={<BellRing size={17} />} title="Preferences">
           <div className={styles.preferences}>
             <Preference label="Idea lifecycle emails" description="Receive status and charter updates for ideas you own." value={settings.email_idea_updates} onChange={(value) => setSettings({ ...settings, email_idea_updates: value })} />
             <Preference label="Approval assignment emails" description="Be notified when an approval stage becomes yours." value={settings.email_approval_updates} onChange={(value) => setSettings({ ...settings, email_approval_updates: value })} />
@@ -121,7 +121,7 @@ export function ProfileWorkspace() {
           <div className={styles.actions}><button className={styles.secondary} type="button" onClick={() => void signOut()} disabled={Boolean(busy)}><LogOut size={16} />{busy === "signout" ? "Signing out" : "Sign out"}</button><button className={styles.primary} type="submit" disabled={Boolean(busy) || name.trim().length < 2}><Save size={16} />{busy === "save" ? "Saving" : "Save profile"}</button></div>
         </SectionCard>
       </div>
-      <SectionCard className={styles.rhythm} icon={<TrendingUp size={17} />} title="Your improvement rhythm" description="Ideas submitted during the last 365 days." tinted>
+      <SectionCard className={styles.rhythm} icon={<TrendingUp size={17} />} title="Your activity" description="Ideas submitted in the last 12 months" tinted>
         <dl className={styles.totals}><div><dt>Submitted</dt><dd>{profile.submitted_ideas}</dd></div>{profile.total_ideas > profile.submitted_ideas ? <div><dt>Drafts</dt><dd>{profile.total_ideas - profile.submitted_ideas}</dd></div> : null}</dl>
         <div className={styles.graphFrame}><div className={styles.graph} aria-label="Idea contributions over the last year">{weeks.map((day, index) => day ? <span key={day.date} data-level={Math.min(day.count, 4)} title={`${day.date}: ${day.count} ${day.count === 1 ? "idea" : "ideas"}`} aria-label={`${day.date}: ${day.count} ${day.count === 1 ? "idea" : "ideas"}`} /> : <i key={`blank-${index}`} />)}</div></div>
         <div className={styles.legend}><span>Less</span>{[0, 1, 2, 3, 4].map((level) => <i key={level} data-level={level} />)}<span>More</span></div>
