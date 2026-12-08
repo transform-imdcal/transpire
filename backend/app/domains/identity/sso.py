@@ -60,6 +60,10 @@ class SSOConfigurationError(Exception):
     pass
 
 
+class SSOPlatformUnavailableError(SSOConfigurationError):
+    """Microsoft SSO credentials are not configured for this deployment."""
+
+
 class SSOAuthenticationError(Exception):
     pass
 
@@ -114,7 +118,7 @@ def tenant_slug_from_state(raw_state: str) -> str | None:
 
 async def begin_global_sso(settings: Settings, session: AsyncSession, *, remember_me: bool) -> str:
     if not _credentials_ready(settings):
-        raise SSOConfigurationError("Microsoft SSO is not available on this platform.")
+        raise SSOPlatformUnavailableError("Microsoft SSO is not available on this platform.")
     state = generate_session_token()
     nonce = generate_session_token()
     verifier = _base64url(secrets.token_bytes(64))
@@ -271,7 +275,7 @@ async def begin_sso(
     remember_me: bool = False,
 ) -> str:
     if not _credentials_ready(settings):
-        raise SSOConfigurationError("Microsoft SSO is not available on this platform.")
+        raise SSOPlatformUnavailableError("Microsoft SSO is not available on this platform.")
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant.tenant_id)
         config = await _configuration(session, tenant.tenant_id)

@@ -29,6 +29,7 @@ from app.domains.identity.schemas import (
 from app.domains.identity.sso import (
     SSOAuthenticationError,
     SSOConfigurationError,
+    SSOPlatformUnavailableError,
     activate_sso,
     begin_global_sso,
     begin_sso,
@@ -80,6 +81,18 @@ def _set_session(response: Response, issued: IssuedSession, settings: Settings) 
     )
 
 
+def _sso_unavailable(
+    settings: Settings, error: SSOConfigurationError, tenant_slug: str | None = None
+) -> RedirectResponse:
+    # Sign-in starts are browser navigations, so send people to a page, not a JSON body.
+    reason = "platform" if isinstance(error, SSOPlatformUnavailableError) else "organisation"
+    prefix = f"/t/{tenant_slug}" if tenant_slug else ""
+    return RedirectResponse(
+        f"{settings.public_app_url.rstrip('/')}{prefix}/sign-in/sso-unavailable?reason={reason}",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
 @router.get("/auth/sso/global/start")
 async def start_global_sso_sign_in(
     settings: SettingsDependency,
@@ -89,7 +102,7 @@ async def start_global_sso_sign_in(
     try:
         target = await begin_global_sso(settings, session, remember_me=remember_me)
     except SSOConfigurationError as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        return _sso_unavailable(settings, error)
     return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
 
 
@@ -198,7 +211,7 @@ async def start_sso_sign_in(
             tenant, settings, session, purpose="sign_in", remember_me=remember_me
         )
     except SSOConfigurationError as error:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+        return _sso_unavailable(settings, error, tenant.slug)
     return RedirectResponse(target, status_code=status.HTTP_303_SEE_OTHER)
 
 
