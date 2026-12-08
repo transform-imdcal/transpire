@@ -24,9 +24,9 @@ from app.domains.identity.services import hash_password
 from app.domains.tenants.models import Tenant, TenantStatus
 
 
-async def seed() -> None:
+async def seed(*, allow_production: bool = False) -> None:
     settings = get_settings()
-    if settings.environment.casefold() == "production":
+    if settings.environment.casefold() == "production" and not allow_production:
         raise RuntimeError("Development seeding is disabled in production")
 
     password = settings.development_admin_password.get_secret_value()
