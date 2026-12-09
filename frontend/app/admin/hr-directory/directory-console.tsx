@@ -1,8 +1,9 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, CircleSlash, Copy, FileUp, Hourglass, Search, Settings2, Upload } from "lucide-react";
-import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react";
+import { AlertTriangle, Building2, CheckCircle2, CircleSlash, Columns3, Copy, FileUp, Hourglass, Pencil, Plus, Search, Settings2, Star, Upload } from "lucide-react";
+import { ChangeEvent, useCallback, useEffect, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { DepartmentEditor, type DepartmentTarget } from "@/components/admin/department-editor";
 import { SidePanel } from "@/components/admin/side-panel";
 import { DismissibleNotice } from "@/components/ui/dismissible-notice";
 import { StatusPill } from "@/components/ui/workspace";
@@ -14,12 +15,14 @@ import shared from "../admin.module.css";
 import { isWorkspaceOwner } from "@/lib/roles";
 import styles from "./directory.module.css";
 import { SftpCard } from "./sftp-card";
+import { OrganisationDot, OrganisationTag } from "@/components/admin/organisation-tag";
+import { DepartmentsPanel, type DirectorySource, MappingPanel, problem, SourceSettingsPanel } from "./source-panels";
 
-type DirectorySettings = { allowed_email_domains: string[]; max_drop_percent: number };
-type Overview = { settings: DirectorySettings; inbox_folder: string; inbox_waiting: string[]; employees_active: number; employees_missing: number; employees_left: number; employees_with_account: number; employees_awaiting: number; last_applied_at: string | null };
+type Unresolved = { employee_id: string; name: string; roles: string[]; employees: number };
+type Overview = { sources: DirectorySource[]; employees_active: number; employees_missing: number; employees_left: number; employees_with_account: number; employees_awaiting: number; last_applied_at: string | null; unresolved: Unresolved[] };
 type Person = { employee_id: string; name: string; reason?: string; fields?: string[] };
-type Run = { id: string; file_name: string; source: string; status: "previewed" | "applied" | "rejected" | "duplicate" | "failed"; created_at: string; summary: Record<string, number | null>; report: { message?: string; issues?: { line: number; employee_id: string | null; severity: string; message: string }[]; new?: Person[]; changed?: Person[]; missing?: Person[]; leaving?: Person[]; awaiting?: Person[]; invited?: Person[]; deactivated?: Person[]; review?: Person[]; email_changes?: { name: string; from: string; to: string }[]; reroutes?: string[] } };
-type Employee = { employee_id: string; display_name: string; email: string | null; location: string; department: string; sub_department: string; manager_name: string | null; hod_name: string | null; status: string; has_account: boolean; access_review: "pending" | "approved" | "excluded" };
+type Run = { id: string; source_id: string; file_name: string; source: string; status: "previewed" | "applied" | "rejected" | "duplicate" | "failed"; created_at: string; summary: Record<string, number | null>; report: { message?: string; columns_changed?: boolean; issues?: { line: number; employee_id: string | null; severity: string; message: string }[]; new?: Person[]; changed?: Person[]; missing?: Person[]; leaving?: Person[]; awaiting?: Person[]; invited?: Person[]; deactivated?: Person[]; review?: Person[]; email_changes?: { name: string; from: string; to: string }[]; department_replaced?: { employee_id: string; name: string; from: string; to: string }[]; department_review?: { employee_id: string; name: string; department: string }[]; unresolved?: Unresolved[]; reroutes?: string[] } };
+type Employee = { employee_id: string; display_name: string; email: string | null; location: string; department: string; hr_department: string; department_edited: boolean; sub_department: string; source_id: string; organisation: string; manager_name: string | null; hod_name: string | null; status: string; has_account: boolean; access_review: "pending" | "approved" | "excluded" };
 
 const dateTime = new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -37,20 +40,27 @@ export function DirectoryConsole() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [query, setQuery] = useState("");
+  const [organisation, setOrganisation] = useState("all");
+  const [sourceId, setSourceId] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Run | null>(null);
   const [openRun, setOpenRun] = useState<Run | null>(null);
-  const [settingsDraft, setSettingsDraft] = useState<(DirectorySettings & { domainsText: string }) | null>(null);
+  const [settingsFor, setSettingsFor] = useState<DirectorySource | "new" | null>(null);
+  const [mappingFor, setMappingFor] = useState<DirectorySource | null>(null);
+  const [departmentsFor, setDepartmentsFor] = useState<DirectorySource | null>(null);
+  const [departmentTarget, setDepartmentTarget] = useState<DepartmentTarget | null>(null);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const [overviewResponse, runsResponse] = await Promise.all([apiRequest("/admin/directory"), apiRequest("/admin/directory/runs")]);
+      const overviewResponse = await apiRequest("/admin/directory");
       if (overviewResponse.status === 403) return router.replace("/home");
-      if (overviewResponse.ok) setOverview(await overviewResponse.json() as Overview);
-      if (runsResponse.ok) setRuns(await runsResponse.json() as Run[]);
+      if (!overviewResponse.ok) return;
+      const next = await overviewResponse.json() as Overview;
+      setOverview(next);
+      setSourceId((current) => next.sources.some((item) => item.id === current) ? current : next.sources[0]?.id ?? "");
     } catch {
       setError("The HR directory could not be loaded.");
     }
@@ -62,25 +72,42 @@ export function DirectoryConsole() {
     return () => window.clearTimeout(timer);
   }, [load, session]);
 
+  const loadRuns = useCallback(async () => {
+    if (!sourceId) return;
+    const response = await apiRequest(`/admin/directory/runs?source_id=${encodeURIComponent(sourceId)}`).catch(() => null);
+    if (response?.ok) setRuns(await response.json() as Run[]);
+  }, [sourceId]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadRuns(), 0);
+    return () => window.clearTimeout(timer);
+  }, [loadRuns, overview]);
+
   useEffect(() => {
     if (!session) return;
     const timer = window.setTimeout(async () => {
-      const response = await apiRequest(`/admin/directory/employees?query=${encodeURIComponent(query)}`).catch(() => null);
+      const scope = organisation === "all" ? "" : `&source_id=${encodeURIComponent(organisation)}`;
+      const response = await apiRequest(`/admin/directory/employees?limit=500&query=${encodeURIComponent(query)}${scope}`).catch(() => null);
       if (response?.ok) setEmployees(await response.json() as Employee[]);
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [query, session, runs]);
+  }, [query, organisation, session, overview]);
+
+  const done = async (text: string) => {
+    if (text) { setMessage(text); setError(""); }
+    await load();
+  };
 
   const send = async (mode: "preview" | "apply", force = false) => {
     if (!file) return;
     setBusy(mode); setError(""); setMessage("");
     try {
-      const response = await apiRequest(`/admin/directory/upload?file_name=${encodeURIComponent(file.name)}&mode=${mode}&force=${force}`, {
+      const response = await apiRequest(`/admin/directory/upload?file_name=${encodeURIComponent(file.name)}&mode=${mode}&force=${force}&source_id=${encodeURIComponent(sourceId)}`, {
         method: "POST",
         body: await file.arrayBuffer(),
         headers: { "Content-Type": "application/octet-stream" },
       });
-      if (!response.ok) { setError("The file could not be processed."); return; }
+      if (!response.ok) { setError(await problem(response, "The file could not be processed.")); return; }
       const run = await response.json() as Run;
       if (mode === "preview" || run.status !== "applied") setPreview(run);
       if (run.status === "applied") {
@@ -99,7 +126,7 @@ export function DirectoryConsole() {
   const processInbox = async () => {
     setBusy("inbox"); setError(""); setMessage("");
     try {
-      const response = await apiRequest("/admin/directory/inbox/process", { method: "POST" });
+      const response = await apiRequest(`/admin/directory/inbox/process?source_id=${encodeURIComponent(sourceId)}`, { method: "POST" });
       if (!response.ok) { setError("The inbox could not be processed."); return; }
       const processed = await response.json() as Run[];
       setMessage(processed.length ? `Processed ${processed.length} file${processed.length === 1 ? "" : "s"} from the inbox.` : "No settled files in the inbox. Files are picked up a minute after they finish arriving.");
@@ -109,22 +136,9 @@ export function DirectoryConsole() {
     } finally { setBusy(""); }
   };
 
-  const saveSettings = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!settingsDraft) return;
-    setBusy("settings");
-    try {
-      const response = await apiRequest("/admin/directory/settings", {
-        method: "PUT",
-        body: JSON.stringify({ max_drop_percent: settingsDraft.max_drop_percent, allowed_email_domains: settingsDraft.domainsText.split(/[\s,]+/).filter(Boolean) }),
-      });
-      if (!response.ok) { setError("Settings could not be saved."); return; }
-      setSettingsDraft(null); setMessage("HR directory settings saved. They apply from the next file.");
-      await load();
-    } finally { setBusy(""); }
-  };
-
   if (loading || !session) return <main className={shared.loading}>Loading administration</main>;
+  const colourOf = new Map((overview?.sources ?? []).map((item) => [item.id, item.colour]));
+  const source = overview?.sources.find((item) => item.id === sourceId) ?? overview?.sources[0] ?? null;
 
   return (
     <AdminShell
@@ -132,8 +146,8 @@ export function DirectoryConsole() {
       active="hr_directory"
       eyebrow="Access"
       title="HR directory"
-      description="Employees as reported by the HR system. Reporting managers and heads of department from here drive dynamic approval steps."
-      actions={overview ? <button type="button" className={styles.secondary} onClick={() => setSettingsDraft({ ...overview.settings, domainsText: overview.settings.allowed_email_domains.join(", ") })}><Settings2 size={16} aria-hidden="true" />Settings</button> : null}
+      description="Employees as reported by each HR source. Reporting managers and heads of department from here drive dynamic approval steps."
+      actions={<button type="button" className={styles.secondary} onClick={() => setSettingsFor("new")}><Plus size={16} aria-hidden="true" />Add source</button>}
     >
       {message || error ? <div className={shared.notices}>
         {message ? <DismissibleNotice onDismiss={() => setMessage("")}>{message}</DismissibleNotice> : null}
@@ -149,24 +163,47 @@ export function DirectoryConsole() {
         <div><dt>Last applied</dt><dd className={styles.small}>{overview.last_applied_at ? dateTime.format(new Date(overview.last_applied_at)) : "Never"}</dd></div>
       </dl> : null}
 
-      <div className={styles.sources}>
-        <SftpCard isOwner={isWorkspaceOwner(session.roles)} onRun={load} />
+      {source ? <section className={styles.sourceBar} aria-label="HR sources">
+        <div className={register.segmented} role="group" aria-label="HR source">
+          {overview?.sources.map((item) => <button key={item.id} type="button" aria-pressed={item.id === source.id} onClick={() => { setSourceId(item.id); setPreview(null); setFile(null); }}>
+            <OrganisationDot colour={item.colour} />{item.name}{item.is_primary ? <Star size={13} aria-label="Primary" /> : null}<span>{item.employees_active}</span>
+          </button>)}
+        </div>
+        <div className={styles.cardActions}>
+          <button type="button" className={styles.secondary} onClick={() => setMappingFor(source)}><Columns3 size={15} aria-hidden="true" />Columns</button>
+          <button type="button" className={styles.secondary} onClick={() => setDepartmentsFor(source)}><Building2 size={15} aria-hidden="true" />Departments</button>
+          <button type="button" className={styles.secondary} onClick={() => setSettingsFor(source)}><Settings2 size={15} aria-hidden="true" />Settings</button>
+        </div>
+      </section> : null}
+
+      {source ? <div className={styles.sources}>
+        <SftpCard key={source.id} sourceId={source.id} isOwner={isWorkspaceOwner(session.roles)} onRun={load} />
         <section className={styles.card} aria-labelledby="upload-title">
-          <h2 id="upload-title"><FileUp size={17} aria-hidden="true" />Upload a file</h2>
-          <p>Same report format (.xlsx or .csv). You always see what will change before anything is applied.</p>
-          <p className={styles.small}>Files dropped into <code>{overview?.inbox_folder ?? "the inbox folder"}</code> on the server are applied by the scheduled job too.{overview?.inbox_waiting.length ? ` Waiting: ${overview.inbox_waiting.join(", ")}.` : ""} <button type="button" className={styles.inlineLink} onClick={() => void processInbox()} disabled={busy !== ""}>{busy === "inbox" ? "Checking" : "Check inbox now"}</button></p>
+          <h2 id="upload-title"><FileUp size={17} aria-hidden="true" />Upload a file to {source.name}</h2>
+          <p className={styles.small}>{source.employees_active} active · {source.employees_missing} missing once · {source.employees_left} left{source.allowed_email_domains.length ? ` · invites only ${source.allowed_email_domains.join(", ")}` : ""}</p>
+          <p className={styles.small}>Inbox folder <code>{source.inbox_folder}</code>{source.inbox_waiting.length ? ` · waiting: ${source.inbox_waiting.join(", ")}` : ""} <button type="button" className={styles.inlineLink} onClick={() => void processInbox()} disabled={busy !== ""}>{busy === "inbox" ? "Checking" : "Check inbox now"}</button></p>
           <label className={styles.drop}>
             <Upload size={18} aria-hidden="true" />
-            <span>{file ? file.name : "Choose the HR report"}</span>
+            <span>{file ? file.name : "Choose the HR report (.xlsx or .csv)"}</span>
             <input type="file" accept=".xlsx,.csv" onChange={(event: ChangeEvent<HTMLInputElement>) => { setFile(event.target.files?.[0] ?? null); setPreview(null); }} />
           </label>
           <button type="button" className={shared.primary} disabled={!file || busy !== ""} onClick={() => void send("preview")}>{busy === "preview" ? "Checking" : "Preview changes"}</button>
         </section>
-      </div>
+      </div> : null}
+
+      {overview?.unresolved.length ? <section className={`${register.surface} ${styles.unresolved}`} aria-labelledby="unresolved-title">
+        <div className={register.toolbar}><h2 id="unresolved-title" className={styles.sectionTitle}><AlertTriangle size={16} aria-hidden="true" />Managers in no HR source <span className={styles.count}>{overview.unresolved.length}</span></h2></div>
+        <p className={styles.sub}>Employees point to these IDs, but no source contains them, so their approval steps are skipped. Check the subsidiary file or the ID.</p>
+        <div className={shared.tableWrap}><table className={register.table}>
+          <thead><tr><th>ID</th><th>Name in the HR file</th><th>Role</th><th>Employees</th></tr></thead>
+          <tbody>{overview.unresolved.map((item) => <tr key={item.employee_id}><td><code>{item.employee_id}</code></td><td>{item.name || "—"}</td><td>{item.roles.join(", ")}</td><td>{item.employees}</td></tr>)}</tbody>
+        </table></div>
+      </section> : null}
 
       {preview ? <section className={styles.previewCard} aria-labelledby="preview-title" data-status={preview.status}>
         <header><h2 id="preview-title">{preview.status === "previewed" ? `What ${preview.file_name} will change` : `${preview.file_name} was not applied`}</h2><RunStatus status={preview.status} /></header>
         {preview.report.message ? <p className={styles.blocked}><AlertTriangle size={16} aria-hidden="true" />{preview.report.message}</p> : null}
+        {preview.report.columns_changed && source ? <button type="button" className={styles.secondary} onClick={() => setMappingFor(source)}><Columns3 size={15} aria-hidden="true" />Review columns</button> : null}
         <RunReport run={preview} />
         <div className={styles.previewActions}>
           {preview.status === "previewed" ? <button type="button" className={shared.primary} onClick={() => void send("apply")} disabled={busy !== ""}>{busy === "apply" ? "Applying" : "Apply these changes"}</button> : null}
@@ -176,7 +213,7 @@ export function DirectoryConsole() {
       </section> : null}
 
       <section className={register.surface} aria-labelledby="runs-title">
-        <div className={register.toolbar}><h2 id="runs-title" className={styles.sectionTitle}>Recent files</h2></div>
+        <div className={register.toolbar}><h2 id="runs-title" className={styles.sectionTitle}>Recent files{source ? ` · ${source.name}` : ""}</h2></div>
         {runs.length ? <div className={shared.tableWrap}><table className={register.table}>
           <thead><tr><th>File</th><th>Source</th><th>Result</th><th>Changes</th><th>When</th><th><span className={styles.srOnly}>Details</span></th></tr></thead>
           <tbody>{runs.map((run) => <tr key={run.id}>
@@ -193,13 +230,17 @@ export function DirectoryConsole() {
       <section className={`${register.surface} ${styles.employees}`} aria-labelledby="employees-title">
         <div className={register.toolbar}>
           <h2 id="employees-title" className={styles.sectionTitle}>Employees</h2>
-          <label className={styles.searchBox}><Search size={15} aria-hidden="true" /><span className={styles.srOnly}>Search employees</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, ID, email or department" /></label>
+          <div className={styles.cardActions}>
+            {overview && overview.sources.length > 1 ? <label className={styles.searchBox}><Building2 size={15} aria-hidden="true" /><span className={styles.srOnly}>Organisation</span><select value={organisation} onChange={(event) => setOrganisation(event.target.value)}><option value="all">All organisations</option>{overview.sources.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label> : null}
+            <label className={styles.searchBox}><Search size={15} aria-hidden="true" /><span className={styles.srOnly}>Search employees</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, ID, email or department" /></label>
+          </div>
         </div>
         {employees.length ? <div className={shared.tableWrap}><table className={register.table}>
-          <thead><tr><th>Employee</th><th>Department</th><th>Reporting manager</th><th>Head of department</th><th>Status</th></tr></thead>
+          <thead><tr><th>Employee</th><th>Organisation</th><th>Department</th><th>Reporting manager</th><th>Head of department</th><th>Status</th></tr></thead>
           <tbody>{employees.map((employee) => <tr key={employee.employee_id} data-inactive={employee.status !== "active"}>
             <td><strong>{employee.display_name}</strong><small className={styles.sub}>{employee.employee_id}{employee.email ? ` · ${employee.email}` : " · no email"}</small></td>
-            <td>{employee.department || "—"}<small className={styles.sub}>{[employee.location, employee.sub_department].filter(Boolean).join(" · ")}</small></td>
+            <td><OrganisationTag name={employee.organisation} colour={colourOf.get(employee.source_id)} /></td>
+            <td><span className={styles.departmentCell}>{employee.department || "—"}{employee.department_edited ? <span className={styles.editedTag} title={`HR: ${employee.hr_department || "none"}`}>Edited</span> : null}<button type="button" className={styles.iconButton} aria-label={`Change ${employee.display_name}'s department`} onClick={() => setDepartmentTarget({ employeeId: employee.employee_id, name: employee.display_name, department: employee.department, hrDepartment: employee.hr_department, edited: employee.department_edited, organisation: employee.organisation })}><Pencil size={13} aria-hidden="true" /></button></span><small className={styles.sub}>{[employee.location, employee.sub_department].filter(Boolean).join(" · ")}</small></td>
             <td>{employee.manager_name ?? "—"}</td>
             <td>{employee.hod_name ?? "—"}</td>
             <td><div className={styles.statusCell}>{employee.status === "active" ? <StatusPill tone="success">Active</StatusPill> : employee.status === "missing" ? <StatusPill tone="warning">Missing once</StatusPill> : <StatusPill icon={<CircleSlash size={14} aria-hidden="true" />}>Left</StatusPill>}{employee.has_account ? <StatusPill tone="info">Has account</StatusPill> : employee.status === "left" ? null : employee.access_review === "excluded" ? <StatusPill>Not invited</StatusPill> : <StatusPill tone="warning" icon={<Hourglass size={14} aria-hidden="true" />}>Awaiting verification</StatusPill>}</div></td>
@@ -211,14 +252,10 @@ export function DirectoryConsole() {
         {openRun ? <div className={styles.runDetail}><RunStatus status={openRun.status} />{openRun.report.message ? <p className={styles.blocked}>{openRun.report.message}</p> : null}<RunReport run={openRun} /></div> : null}
       </SidePanel>
 
-      <SidePanel open={Boolean(settingsDraft)} onClose={() => setSettingsDraft(null)} title="HR directory settings" description="These apply to every HR file from now on.">
-        {settingsDraft ? <form className={shared.form} onSubmit={(event) => void saveSettings(event)}>
-          <p className={styles.sub}>Nobody is invited automatically. New employees from each file wait under People → Awaiting verification until an administrator verifies them.</p>
-          <div className={shared.field}><label htmlFor="domains">Company email domains</label><input id="domains" value={settingsDraft.domainsText} onChange={(event) => setSettingsDraft({ ...settingsDraft, domainsText: event.target.value })} placeholder="dishmangroup.com, imdcal.com" /><small className={styles.sub}>Only these domains get accounts. Leave empty to allow any domain.</small></div>
-          <div className={shared.field}><label htmlFor="drop">Block a file if more than this % of employees disappear</label><input id="drop" type="number" min={1} max={100} value={settingsDraft.max_drop_percent} onChange={(event) => setSettingsDraft({ ...settingsDraft, max_drop_percent: Number(event.target.value) })} /><small className={styles.sub}>Protects against a truncated export deactivating people. Blocked files can still be applied by hand.</small></div>
-          <button type="submit" className={shared.primary} disabled={busy !== ""}>Save settings</button>
-        </form> : null}
-      </SidePanel>
+      <SourceSettingsPanel open={Boolean(settingsFor)} source={settingsFor === "new" ? null : settingsFor} onClose={() => setSettingsFor(null)} onDone={done} />
+      <MappingPanel source={mappingFor} onClose={() => setMappingFor(null)} onDone={done} />
+      <DepartmentsPanel source={departmentsFor} onClose={() => setDepartmentsFor(null)} onDone={done} />
+      <DepartmentEditor target={departmentTarget} onClose={() => setDepartmentTarget(null)} onSaved={(text) => void done(text)} />
     </AdminShell>
   );
 }
@@ -233,7 +270,7 @@ function PeopleList({ title, people, detail }: { title: string; people?: Person[
 
 function RunReport({ run }: { run: Run }) {
   const report = run.report;
-  const nothing = !report.new?.length && !report.changed?.length && !report.missing?.length && !report.leaving?.length && !report.issues?.length && !report.invited?.length && !report.awaiting?.length && !report.reroutes?.length && !report.review?.length;
+  const nothing = !report.new?.length && !report.changed?.length && !report.missing?.length && !report.leaving?.length && !report.issues?.length && !report.invited?.length && !report.awaiting?.length && !report.reroutes?.length && !report.review?.length && !report.department_replaced?.length;
   return <div className={styles.report}>
     {run.summary.rows !== undefined ? <p className={styles.counts}>{run.summary.rows} rows · {run.summary.unchanged ?? 0} unchanged · {run.summary.new ?? 0} new · {run.summary.changed ?? 0} changed · {run.summary.returning ?? 0} returning · {run.summary.missing ?? 0} missing · {run.summary.leaving ?? 0} leaving</p> : null}
     <PeopleList title="New employees" people={report.new} />
@@ -245,6 +282,9 @@ function RunReport({ run }: { run: Run }) {
     <PeopleList title="Deactivated" people={report.deactivated} />
     <PeopleList title="Needs your review" people={report.review} detail={(person) => person.reason} />
     {report.email_changes?.length ? <details className={styles.group} open><summary>Email changed for an existing account <span>{report.email_changes.length}</span></summary><ul>{report.email_changes.map((change) => <li key={change.name}><strong>{change.name}</strong><small>{change.from} → {change.to}. The account keeps signing in with the old address.</small></li>)}</ul></details> : null}
+    {report.department_replaced?.length ? <details className={styles.group} open><summary>Department edits replaced by HR <span>{report.department_replaced.length}</span></summary><ul>{report.department_replaced.map((item) => <li key={item.employee_id}><strong>{item.name}</strong><small>{item.employee_id} · {item.from} → {item.to}</small></li>)}</ul></details> : null}
+    {report.department_review?.length ? <details className={styles.group} open><summary>Edited department no longer in this source <span>{report.department_review.length}</span></summary><ul>{report.department_review.map((item) => <li key={item.employee_id}><strong>{item.name}</strong><small>{item.employee_id} · {item.department}. Choose another department.</small></li>)}</ul></details> : null}
+    {report.unresolved?.length ? <details className={styles.group}><summary>Managers in no HR source <span>{report.unresolved.length}</span></summary><ul>{report.unresolved.map((item) => <li key={item.employee_id}><strong>{item.employee_id}{item.name ? ` · ${item.name}` : ""}</strong><small>{item.roles.join(", ")} of {item.employees} employee(s)</small></li>)}</ul></details> : null}
     {report.reroutes?.length ? <details className={styles.group} open><summary>Approvals re-routed <span>{report.reroutes.length}</span></summary><ul>{report.reroutes.map((note) => <li key={note}><small>{note}</small></li>)}</ul></details> : null}
     {report.issues?.length ? <details className={styles.group}><summary>Rows with issues <span>{report.issues.length}</span></summary><ul>{report.issues.map((issue, index) => <li key={`${issue.line}-${index}`} data-severity={issue.severity}><strong>Row {issue.line}{issue.employee_id ? ` · ${issue.employee_id}` : ""}</strong><small>{issue.message}</small></li>)}</ul></details> : null}
     {nothing && run.status === "previewed" ? <p className={styles.counts}>Nothing would change.</p> : null}

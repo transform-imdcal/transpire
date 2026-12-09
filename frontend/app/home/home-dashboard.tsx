@@ -7,6 +7,7 @@ import styles from "./home-dashboard.module.css";
 
 export type Dashboard = {
   period_label: string; shows_money: boolean;
+  financial_year: number; financial_years?: number[]; sites?: Array<{ id: string; name: string }>; site_id?: string | null; month?: string | null; months?: string[];
   kpis: Array<{ key: string; label: string; value: string | number; unit: "count" | "lakhs"; this_month: string | number | null; last_month: string | number | null }>;
   ideas_per_person: string; pending: number; kaizens: number; projects: number; participation_percent: string; cost_avoidance: string | null;
   funnel: Array<{ key: string; label: string; count: number }>;
@@ -173,3 +174,23 @@ function DashboardPeople({ board, recent }: { board: Board | null; recent: Recen
 // Dashboard money is in ₹ lakhs, as on the leaderboard; show crores past 100 L.
 function lakhs(value: string | number) { const number = Number(value); return number >= 100 ? `₹${(number / 100).toFixed(2)} Cr` : `₹${number.toFixed(number >= 10 ? 1 : 2)} L`; }
 function monthLabel(value: string) { return new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" }).format(new Date(`${value}-01T00:00:00`)); }
+
+export type DashboardFilter = { financial_year?: number; site_id?: string; month?: string };
+
+/** Site, financial year and month for the organisation dashboard. */
+export function DashboardFilters({ dashboard, value, onChange }: { dashboard: Dashboard; value: DashboardFilter; onChange: (value: DashboardFilter) => void }) {
+  const years = dashboard.financial_years?.length ? dashboard.financial_years : [dashboard.financial_year];
+  return <div className={styles.filters} role="group" aria-label="Dashboard filters">
+    {dashboard.sites?.length ? <label><span>Site</span><select value={value.site_id ?? ""} onChange={(event) => onChange({ ...value, site_id: event.target.value || undefined })}>
+      <option value="">All sites</option>
+      {dashboard.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
+    </select></label> : null}
+    <label><span>Financial year</span><select value={value.financial_year ?? dashboard.financial_year} onChange={(event) => onChange({ ...value, financial_year: Number(event.target.value), month: undefined })}>
+      {years.map((year) => <option key={year} value={year}>FY {year}–{String(year + 1).slice(-2)}</option>)}
+    </select></label>
+    <label><span>Month</span><select value={value.month ?? ""} onChange={(event) => onChange({ ...value, month: event.target.value || undefined })}>
+      <option value="">Whole year</option>
+      {(dashboard.months ?? []).map((month) => <option key={month} value={month}>{new Intl.DateTimeFormat("en-IN", { month: "short", year: "numeric" }).format(new Date(`${month}-01T00:00:00`))}</option>)}
+    </select></label>
+  </div>;
+}

@@ -20,22 +20,23 @@ async function detail(response: Response, fallback: string) {
 }
 
 /** The workspace's SFTP server for the daily HR report: connection, trust, and ad-hoc runs. */
-export function SftpCard({ isOwner, onRun }: { isOwner: boolean; onRun: () => Promise<void> }) {
+export function SftpCard({ sourceId, isOwner, onRun }: { sourceId: string; isOwner: boolean; onRun: () => Promise<void> }) {
   const [source, setSource] = useState<Source | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
 
+  const query = `?source_id=${encodeURIComponent(sourceId)}`;
   const load = useCallback(async () => {
-    const response = await apiRequest("/admin/directory/sftp").catch(() => null);
+    const response = await apiRequest(`/admin/directory/sftp?source_id=${encodeURIComponent(sourceId)}`).catch(() => null);
     if (response?.ok) setSource(await response.json() as Source);
-  }, []);
+  }, [sourceId]);
   useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
 
   const act = async (path: string, label: string, body?: object) => {
     setBusy(label); setResult(null);
     try {
-      const response = await apiRequest(`/admin/directory/sftp/${path}`, { method: "POST", body: body ? JSON.stringify(body) : undefined });
+      const response = await apiRequest(`/admin/directory/sftp/${path}${query}`, { method: "POST", body: body ? JSON.stringify(body) : undefined });
       if (!response.ok) { setResult({ ok: false, message: await detail(response, "That did not work.") }); return; }
       const payload = await response.json() as ActionResult | Source;
       if ("source" in payload) { setSource(payload.source); setResult({ ok: payload.ok, message: payload.message }); }
@@ -51,7 +52,7 @@ export function SftpCard({ isOwner, onRun }: { isOwner: boolean; onRun: () => Pr
     if (!form) return;
     setBusy("save"); setResult(null);
     try {
-      const response = await apiRequest("/admin/directory/sftp", { method: "PUT", body: JSON.stringify({ ...form, secret: form.secret || null }) });
+      const response = await apiRequest(`/admin/directory/sftp${query}`, { method: "PUT", body: JSON.stringify({ ...form, secret: form.secret || null }) });
       if (!response.ok) { setResult({ ok: false, message: await detail(response, "The connection could not be saved.") }); return; }
       const saved = await response.json() as Source;
       setSource(saved); setForm(null);
@@ -94,7 +95,7 @@ export function SftpCard({ isOwner, onRun }: { isOwner: boolean; onRun: () => Pr
       {isOwner ? <button type="button" className={styles.secondary} disabled={busy !== ""} onClick={() => setForm({ enabled: source.enabled, host: source.host, port: source.port, username: source.username, auth_method: source.auth_method, secret: "", remote_path: source.remote_path })}><Pencil size={15} aria-hidden="true" />{configured ? "Edit connection" : "Set up connection"}</button> : null}
     </div>
 
-    <SidePanel open={Boolean(form)} onClose={() => setForm(null)} title="SFTP connection" description="Where TRANSPIRE fetches this workspace's HR report. Changing the server means checking and trusting its key again.">
+    <SidePanel open={Boolean(form)} onClose={() => setForm(null)} title="SFTP connection" description="Where TRANSPIRE fetches this source's HR report. Changing the server means checking and trusting its key again.">
       {form ? <form className={shared.form} onSubmit={(event) => void save(event)}>
         <div className={styles.twoCol}>
           <div className={shared.field}><label htmlFor="sftp-host">Server IP or host name</label><input id="sftp-host" required value={form.host} onChange={(event) => setForm({ ...form, host: event.target.value })} placeholder="203.0.113.10" autoComplete="off" /></div>

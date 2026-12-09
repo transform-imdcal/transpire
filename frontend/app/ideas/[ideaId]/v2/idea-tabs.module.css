@@ -38,6 +38,7 @@
 .sheet > * + * { border-top: 1px solid var(--line); }
 /* Stamped over the top-right corner of the sheet, as ink over paper; it never blocks clicks. */
 .sheet { position: relative; }
+.sheet > .stampSlot[data-below-ribbon] { top: 4.75rem; }
 .sheet > .stampSlot { position: absolute; z-index: 1; top: .9rem; right: 1.25rem; border-top: 0; opacity: .92; pointer-events: none; }
 .sheet > .stampSlot + * { border-top: 0; }
 @media (max-width: 40rem) { .sheet > .stampSlot { position: static; display: flex; justify-content: flex-end; padding: 1rem 1rem 0; } }

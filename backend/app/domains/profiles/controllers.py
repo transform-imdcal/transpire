@@ -6,10 +6,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.tenant_context import apply_tenant_to_transaction
+from app.domains.configuration.models import ConfigurationItem, DepartmentSite
+from app.domains.configuration.org import load_org_catalog
 from app.domains.ideas.models import Idea, IdeaStatus
 from app.domains.identity.models import Membership, User
 from app.domains.profiles.schemas import (
     ContributionDay,
+    OrgOption,
     ProfilePhotoResult,
     ProfileSettings,
     ProfileSummary,
@@ -20,6 +23,10 @@ from app.domains.profiles.schemas import (
 
 MAX_PROFILE_PHOTO_BYTES = 2 * 1024 * 1024
 TOURS_KEY = "tours"
+
+
+class InvalidProfileError(ValueError):
+    """A profile change that can't be saved; the message is safe to show."""
 
 
 class InvalidProfilePhotoError(Exception):
@@ -71,6 +78,12 @@ async def read_profile(
         )
         counts = Counter(value.date() for value in submitted_dates if value)
         settings = ProfileSettings.model_validate(user.profile_settings or {})
+        membership = await session.scalar(
+            select(Membership).where(
+                Membership.tenant_id == tenant_id, Membership.user_id == user_id
+            )
+        )
+        sites, departments = await _org_options(session, tenant_id)
         return ProfileSummary(
             display_name=user.display_name,
             email=user.email,
@@ -86,7 +99,53 @@ async def read_profile(
             submitted_ideas=sum(status != IdeaStatus.DRAFT for status in statuses),
             has_photo=user.avatar_data is not None,
             avatar_updated_at=user.avatar_updated_at,
+            site_id=membership.site_id if membership else None,
+            department_id=membership.department_id if membership else None,
+            org_source=membership.org_source if membership else "",
+            sites=sites,
+            departments=departments,
         )
+
+
+async def _org_options(
+    session: AsyncSession, tenant_id: uuid.UUID
+) -> tuple[list[OrgOption], list[OrgOption]]:
+    items = (
+        await session.scalars(
+            select(ConfigurationItem)
+            .where(
+                ConfigurationItem.tenant_id == tenant_id,
+                ConfigurationItem.is_active.is_(True),
+                ConfigurationItem.kind.in_(("site", "department")),
+            )
+            .order_by(ConfigurationItem.sort_order, ConfigurationItem.name)
+        )
+    ).all()
+    scopes: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for department_id, site_id in (
+        await session.execute(
+            select(DepartmentSite.department_id, DepartmentSite.site_id).where(
+                DepartmentSite.tenant_id == tenant_id
+            )
+        )
+    ).all():
+        scopes.setdefault(department_id, []).append(site_id)
+    options = [
+        (
+            item.kind,
+            OrgOption(
+                id=item.id,
+                name=item.name,
+                site_ids=scopes.get(item.id, []),
+                applies_to_all_sites=item.applies_to_all_sites,
+            ),
+        )
+        for item in items
+    ]
+    return (
+        [option for kind, option in options if kind == "site"],
+        [option for kind, option in options if kind == "department"],
+    )
 
 
 async def update_profile(
@@ -107,6 +166,25 @@ async def update_profile(
             **command.settings.model_dump(),
             **({TOURS_KEY: tours} if tours else {}),
         }
+        if {"site_id", "department_id"} & command.model_fields_set:
+            membership = await session.scalar(
+                select(Membership).where(
+                    Membership.tenant_id == tenant_id, Membership.user_id == user_id
+                )
+            )
+            catalog = await load_org_catalog(session, tenant_id)
+            if command.site_id and command.site_id not in catalog.site_ids:
+                raise InvalidProfileError("Choose a site from the list.")
+            if command.department_id and command.department_id not in catalog.department_ids:
+                raise InvalidProfileError("Choose a department from the list.")
+            if membership and (
+                membership.site_id != command.site_id
+                or membership.department_id != command.department_id
+            ):
+                # The person's choice holds until the next HR file says otherwise.
+                membership.site_id = command.site_id
+                membership.department_id = command.department_id
+                membership.org_source = "self"
     return await read_profile(tenant_id, tenant_name, user_id, roles, session)
 
 

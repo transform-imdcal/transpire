@@ -70,6 +70,14 @@ class Membership(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("tenant_id", "user_id", name="uq_memberships_tenant_user"),
         Index("ix_memberships_tenant_status", "tenant_id", "status"),
+        # One account belongs to one HR employee ID.
+        Index(
+            "uq_memberships_tenant_employee_number",
+            "tenant_id",
+            "employee_number",
+            unique=True,
+            postgresql_where=sa.text("employee_number IS NOT NULL"),
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -90,6 +98,15 @@ class Membership(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
     # "manual" accounts are never deactivated by the HR directory sync; "hr_directory"
     # accounts were created by it and follow the HR file.
     provisioned_by: Mapped[str] = mapped_column(String(24), nullable=False, default="manual")
+    # The person's site and department (configured items). The HR sync sets them from the HR
+    # file; the person can change them in their profile, and the next HR file wins.
+    site_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("configuration_items.id", ondelete="SET NULL"), nullable=True
+    )
+    department_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("configuration_items.id", ondelete="SET NULL"), nullable=True
+    )
+    org_source: Mapped[str] = mapped_column(String(16), nullable=False, default="")
     failed_sign_in_attempts: Mapped[int] = mapped_column(nullable=False, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

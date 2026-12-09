@@ -10,6 +10,7 @@ import { IdeaCase } from "@/components/ideas/idea-case";
 import { IdeaJourney } from "@/components/ui/idea-journey";
 import { IdeaStatusPill } from "@/components/ui/idea-status";
 import { DecisionStamp } from "@/components/ui/decision-stamp";
+import { CompletionRibbon } from "@/components/ui/completion-ribbon";
 import { PersonAvatar } from "@/components/ui/person-avatar";
 import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
@@ -82,7 +83,7 @@ export function IdeaTabs({ ideaId }: { ideaId: string }) {
 
   // The Idea Bank is open to everyone: they get the idea alone, without its review, charter or delivery.
   if (!idea.can_manage) return <AdminShell session={session} active="ideas" eyebrow={`${idea.reference} · ${idea.idea_type === "project" ? "Project" : "Kaizen"}`} title={idea.title}>
-    <div className={styles.page}><div className={styles.panel}><Overview idea={idea} viewerId={session.user.id} onChanged={load} /></div></div>
+    <div className={styles.page}><div className={styles.panel}><Overview idea={idea} viewerId={session.user.id} organisation={session.tenant.name} onChanged={load} /></div></div>
   </AdminShell>;
 
   return <AdminShell session={session} active="ideas" eyebrow={`${idea.reference} · ${idea.idea_type === "project" ? "Project" : "Kaizen"}`} title={idea.title} actions={idea.status ? <IdeaStatusPill status={idea.status} /> : undefined}>
@@ -104,7 +105,7 @@ export function IdeaTabs({ ideaId }: { ideaId: string }) {
     </div> : null}
 
     <div id="idea-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className={styles.panel}>
-      {tab === "overview" ? <Overview idea={idea} viewerId={session.user.id} onChanged={load} /> : null}
+      {tab === "overview" ? <Overview idea={idea} viewerId={session.user.id} organisation={session.tenant.name} onChanged={load} /> : null}
       {tab === "approval" ? <div className={styles.stack}>
         {idea.can_manage ? <ApprovalSection management={management} /> : <div className={styles.sheet}><Section title="Approval route"><IdeaJourney approvalOnly stages={idea.approval_journey} submitted={Boolean(idea.submitted_at)} charterAvailable={idea.charter_available} charterSubmitted={idea.charter_submitted} /></Section></div>}
       </div> : null}
@@ -116,14 +117,14 @@ export function IdeaTabs({ ideaId }: { ideaId: string }) {
 }
 
 /** The idea itself: one sheet, sections divided by rules, hierarchy from type rather than colour. */
-function Overview({ idea, viewerId, onChanged }: { idea: IdeaSummaryRecord; viewerId: string; onChanged: () => Promise<void> }) {
+function Overview({ idea, viewerId, organisation, onChanged }: { idea: IdeaSummaryRecord; viewerId: string; organisation: string; onChanged: () => Promise<void> }) {
   const saving = Number(idea.estimated_annual_saving || 0);
   const avoidance = Number(idea.cost_avoidance || 0);
   const investment = Number(idea.investment_required || 0);
   const benefit = saving + avoidance;
   const anyHidden = !idea.shows_operational || !idea.shows_narrative || !idea.shows_contributor || !idea.shows_financials;
   return <div className={styles.sheet}>
-    {idea.decision ? <div className={styles.stampSlot}><DecisionStamp decision={idea.decision} decidedAt={idea.decided_at} decidedBy={idea.decided_by} /></div> : null}
+    {idea.decision ? <div className={styles.stampSlot} data-below-ribbon={idea.project_status === "success" || undefined}><DecisionStamp decision={idea.decision} decidedAt={idea.decided_at} decidedBy={idea.decided_by} stage={idea.decided_stage} organisation={organisation} /></div> : null}
     {idea.shows_financials ? <dl className={styles.stats} aria-label="Value case">
       <Stat label="Annual saving" value={saving ? compactCurrency(saving, idea.financial_currency) : "Not set"} note={avoidance ? `+ ${compactCurrency(avoidance, idea.financial_currency)} cost avoidance` : undefined} />
       <Stat label="Investment" value={investment ? compactCurrency(investment, idea.financial_currency) : "None"} />
@@ -156,6 +157,7 @@ function Overview({ idea, viewerId, onChanged }: { idea: IdeaSummaryRecord; view
 
     {idea.can_view_documents ? <Section title="Supporting documents"><IdeaAttachments ideaId={idea.id} editable={false} /></Section> : null}
     {anyHidden ? <p className={styles.note}><Shield size={14} aria-hidden="true" />Some details are shared only with the owner, approvers and Workspace Admins.</p> : null}
+    {idea.project_status === "success" ? <CompletionRibbon /> : null}
   </div>;
 }
 

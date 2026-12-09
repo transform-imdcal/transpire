@@ -11,7 +11,7 @@ import { DismissibleNotice } from "@/components/ui/dismissible-notice";
 import { lifecycleStage, type LifecycleStep } from "@/components/ui/lifecycle-nav";
 import { apiRequest, type SessionIdentity } from "@/lib/api";
 import { canContribute } from "@/lib/roles";
-import { DashboardCharts, DashboardKpis, DashboardOverview, type Board, type Dashboard, type RecentIdea } from "./home-dashboard";
+import { DashboardCharts, DashboardFilters, DashboardKpis, DashboardOverview, type Board, type Dashboard, type DashboardFilter, type RecentIdea } from "./home-dashboard";
 import styles from "./home.module.css";
 
 type IdeaSummary = { id: string; reference: string; title: string; idea_type: string; status: string; submitted_at: string | null; updated_at: string; current_stage: string | null; charter_available: boolean; charter_status: string | null; can_edit_idea: boolean; can_delete_draft: boolean; correction_reason: string | null; project_id?: string | null };
@@ -35,6 +35,7 @@ export function HomeWorkspace() {
   const readOnly = session ? !canContribute(session.roles) : false;
   const [summary, setSummary] = useState<HomeSummary | null>(null);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [filter, setFilter] = useState<DashboardFilter>({});
   const [board, setBoard] = useState<Board | null>(null);
   const [recent, setRecent] = useState<RecentIdea[]>([]);
   const [loadedAt, setLoadedAt] = useState(0);
@@ -53,8 +54,6 @@ export function HomeWorkspace() {
       setLoadedAt(Date.now());
     } catch { setError("Your workspace could not be reached. Check the service connection, then retry."); }
     // The organisation dashboard is a nice-to-have: Home still works if any part can't load.
-    apiRequest("/ideas/dashboard").then(async (response) => { if (response.ok) setDashboard(await response.json() as Dashboard); }).catch(() => undefined);
-    apiRequest("/ideas/leaderboard").then(async (response) => { if (response.ok) setBoard(await response.json() as Board); }).catch(() => undefined);
     apiRequest("/ideas").then(async (response) => {
       if (!response.ok) return;
       const ideas = await response.json() as RecentIdea[];
@@ -63,6 +62,18 @@ export function HomeWorkspace() {
   }, [router]);
 
   useEffect(() => { const timer = window.setTimeout(() => void loadWorkspace(), 0); return () => window.clearTimeout(timer); }, [loadWorkspace]);
+
+  // The dashboard and leaderboard follow the chosen site, financial year and month.
+  useEffect(() => {
+    const query = new URLSearchParams();
+    if (filter.financial_year) query.set("financial_year", String(filter.financial_year));
+    if (filter.site_id) query.set("site_id", filter.site_id);
+    if (filter.month) query.set("month", filter.month);
+    let active = true;
+    apiRequest(`/ideas/dashboard${query.size ? `?${query}` : ""}`).then(async (response) => { if (response.ok && active) setDashboard(await response.json() as Dashboard); }).catch(() => undefined);
+    apiRequest(`/ideas/leaderboard${filter.financial_year ? `?financial_year=${filter.financial_year}` : ""}`).then(async (response) => { if (response.ok && active) setBoard(await response.json() as Board); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [filter]);
 
   const editableIdeas = useMemo(() => summary?.ideas.filter((idea) => idea.can_edit_idea) ?? [], [summary]);
   const publishedIdeas = useMemo(() => summary?.ideas.filter((idea) => !idea.can_edit_idea) ?? [], [summary]);
@@ -125,7 +136,7 @@ export function HomeWorkspace() {
         </section>
 
       {dashboard ? <section className={styles.dashboard} aria-labelledby="dashboard-heading">
-        <header className={styles.sectionHeader}><h2 id="dashboard-heading">Across the organisation</h2><span>{dashboard.period_label}</span></header>
+        <header className={styles.sectionHeader}><h2 id="dashboard-heading">Across the organisation <span>{dashboard.period_label}</span></h2><DashboardFilters dashboard={dashboard} value={filter} onChange={setFilter} /></header>
         <DashboardKpis dashboard={dashboard} />
         <DashboardOverview dashboard={dashboard} />
         <DashboardCharts dashboard={dashboard} board={board} recent={recent} />

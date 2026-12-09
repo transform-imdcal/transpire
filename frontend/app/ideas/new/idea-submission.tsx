@@ -70,6 +70,8 @@ type Catalog = {
   subcategories: Item[];
   capex_subtypes?: Item[];
   approval_contract: ApprovalContract | null;
+  default_site_id?: string | null;
+  default_department_id?: string | null;
 };
 type IdeaRecord = { id: string; reference: string; status: string; draft_step: number };
 type EditableIdea = {
@@ -191,7 +193,10 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
         .then(async (response) => {
           if (response.status === 401) return router.replace("/sign-in");
           if (!response.ok) throw new Error();
-          setCatalog((await response.json()) as Catalog);
+          const loaded = (await response.json()) as Catalog;
+          setCatalog(loaded);
+          // A new idea starts with the person's own site and department (from HR or their profile).
+          if (!resumeIdeaId) setForm((current) => ({ ...current, site_id: current.site_id || loaded.default_site_id || "", department_id: current.department_id || loaded.default_department_id || "" }));
         })
         .catch(() =>
           setError(
@@ -200,7 +205,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
         );
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [router, session]);
+  }, [resumeIdeaId, router, session]);
 
   useEffect(() => {
     if (!session) return;
@@ -294,6 +299,8 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
 
   const payload = () => ({
     ...form,
+    // One unit of measure for both states: the target uses the current state's unit.
+    target_uom: form.baseline_uom,
     draft_step: step,
     project_subtype: needsSubtype ? form.project_subtype : "",
     site_id: form.site_id || null,
@@ -654,10 +661,10 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
             <FormSection icon={<Target size={18} />} title="Before and after" required>
               <div className={styles.grid}>
                 <Field label="Current state" example="e.g. Average wait 22 min" required invalid={Boolean(fieldErrors.current_state)}>
-                  <div className={styles.measureInput}><input id="current-state" aria-invalid={Boolean(fieldErrors.current_state)} value={form.current_state} placeholder="Today" onChange={(event) => update("current_state", event.target.value)} /><input aria-label="Baseline unit of measure" value={form.baseline_uom} maxLength={40} placeholder="UoM, e.g. min, %, kg" onChange={(event) => update("baseline_uom", event.target.value)} /></div>
+                  <div className={styles.measureInput}><input id="current-state" aria-invalid={Boolean(fieldErrors.current_state)} value={form.current_state} placeholder="Today" onChange={(event) => update("current_state", event.target.value)} /><input aria-label="Unit of measure" value={form.baseline_uom} maxLength={40} placeholder="UoM, e.g. min, %, kg" onChange={(event) => { const uom = event.target.value; setForm((current) => ({ ...current, baseline_uom: uom, target_uom: uom })); }} /></div>
                 </Field>
                 <Field label="Target state" example="e.g. Average wait under 5 min" required invalid={Boolean(fieldErrors.target_state)}>
-                  <div className={styles.measureInput}><input id="target-state" aria-invalid={Boolean(fieldErrors.target_state)} value={form.target_state} placeholder="After the change" onChange={(event) => update("target_state", event.target.value)} /><input aria-label="Target unit of measure" value={form.target_uom} maxLength={40} placeholder="UoM, e.g. min, %, kg" onChange={(event) => update("target_uom", event.target.value)} /></div>
+                  <div className={styles.measureInput}><input id="target-state" aria-invalid={Boolean(fieldErrors.target_state)} value={form.target_state} placeholder="After the change" onChange={(event) => update("target_state", event.target.value)} /><input aria-label="Target unit of measure, same as the current state" value={form.baseline_uom} readOnly tabIndex={-1} title="Same unit as the current state" placeholder="Same unit" /></div>
                 </Field>
               </div>
             </FormSection>
@@ -707,7 +714,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                 <Field label="Annual cost avoidance" example={`${currencyCode} per year`}>
                   <div className={styles.moneyInput}><span>{currencySymbol}</span><input aria-label={`Annual cost avoidance in ${currencyCode}`} type="number" min="0" inputMode="decimal" value={form.cost_avoidance} placeholder="0" onChange={(event) => update("cost_avoidance", event.target.value)} /></div>{asUsd(form.cost_avoidance) ? <small className={styles.usdValue}>≈ {asUsd(form.cost_avoidance)} USD</small> : null}
                 </Field>
-                <Field label="Investment required" example={`${currencyCode} one time`}>
+                <Field label="Investment required" example={`${currencyCode}, total including any recurring costs`}>
                   <div className={styles.moneyInput}><span>{currencySymbol}</span><input aria-label={`Investment required in ${currencyCode}`} type="number" min="0" inputMode="decimal" value={form.investment_required} placeholder="0" onChange={(event) => update("investment_required", event.target.value)} /></div>{asUsd(form.investment_required) ? <small className={styles.usdValue}>≈ {asUsd(form.investment_required)} USD</small> : null}
                 </Field>
               </div>
@@ -755,7 +762,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
               </div>
               <div className={styles.reviewGrid}>
                 <ReviewFact label="Current state" value={[form.current_state, form.baseline_uom].filter(Boolean).join(" · ") || "Not provided"} />
-                <ReviewFact label="Target state" value={[form.target_state, form.target_uom].filter(Boolean).join(" · ") || "Not provided"} />
+                <ReviewFact label="Target state" value={[form.target_state, form.baseline_uom].filter(Boolean).join(" · ") || "Not provided"} />
               </div>
             </ReviewGroup>
 

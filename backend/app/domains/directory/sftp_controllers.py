@@ -3,14 +3,13 @@ import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.secrets import encrypt_secret
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.audit.controllers import record_audit_event
-from app.domains.directory.models import DirectoryRun, DirectorySftpSource
+from app.domains.directory.models import DirectoryRun, DirectorySource
 from app.domains.directory.schemas import (
     DirectoryRunSummary,
     SftpActionResult,
@@ -25,10 +24,18 @@ from app.domains.directory.sftp import (
     scan_host_key,
     test_connection,
 )
-from app.domains.directory.sync import inbox_folder, run_directory_sync
+from app.domains.directory.sync import (
+    SourceNotFoundError,
+    get_source,
+    inbox_folder,
+    run_directory_sync,
+)
 from app.domains.identity.schemas import SessionIdentity
 
 SOURCE_FIELDS = (
+    "id",
+    "slug",
+    "name",
     "enabled",
     "host",
     "port",
@@ -45,26 +52,11 @@ class SftpNotConfiguredError(Exception):
     pass
 
 
-def _view(source: DirectorySftpSource | None) -> SftpSourceView:
-    if source is None:
-        return SftpSourceView(
-            enabled=False,
-            host="",
-            port=22,
-            username="",
-            auth_method="password",
-            has_secret=False,
-            remote_path="",
-            trusted_fingerprint=None,
-            presented_fingerprint=None,
-            key_awaiting_trust=False,
-            last_run_at=None,
-            last_status=None,
-            last_message=None,
-        )
+def _view(source: DirectorySource) -> SftpSourceView:
     trusted = fingerprint(source.trusted_host_key)
     presented = fingerprint(source.presented_host_key)
     return SftpSourceView(
+        source_id=source.id,
         enabled=source.enabled,
         host=source.host,
         port=source.port,
@@ -82,38 +74,48 @@ def _view(source: DirectorySftpSource | None) -> SftpSourceView:
 
 
 async def _source(
-    session: AsyncSession, tenant_id: uuid.UUID, *, lock: bool = False
-) -> DirectorySftpSource | None:
-    statement = select(DirectorySftpSource).where(DirectorySftpSource.tenant_id == tenant_id)
-    return await session.scalar(statement.with_for_update() if lock else statement)
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    source_id: uuid.UUID | None,
+    *,
+    lock: bool = False,
+) -> DirectorySource:
+    """The directory source (the primary one when ``source_id`` is None)."""
+    try:
+        return await get_source(session, tenant_id, source_id, lock=lock)
+    except SourceNotFoundError as error:
+        raise SftpNotConfiguredError from error
 
 
-async def _snapshot(session: AsyncSession, tenant_id: uuid.UUID) -> SimpleNamespace:
+async def _snapshot(
+    session: AsyncSession, tenant_id: uuid.UUID, source_id: uuid.UUID | None
+) -> SimpleNamespace:
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
-        source = await _source(session, tenant_id)
-        if source is None or not source.host:
+        source = await _source(session, tenant_id, source_id)
+        if not source.host:
             raise SftpNotConfiguredError
         return SimpleNamespace(**{name: getattr(source, name) for name in SOURCE_FIELDS})
 
 
 async def _record_outcome(
-    session: AsyncSession, tenant_id: uuid.UUID, status: str, message: str
+    session: AsyncSession, tenant_id: uuid.UUID, source_id: uuid.UUID, status: str, message: str
 ) -> SftpSourceView:
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
-        source = await _source(session, tenant_id, lock=True)
-        assert source is not None
+        source = await _source(session, tenant_id, source_id, lock=True)
         source.last_run_at = datetime.now(UTC)
         source.last_status = status
         source.last_message = message[:1000]
         return _view(source)
 
 
-async def get_sftp_source(tenant_id: uuid.UUID, session: AsyncSession) -> SftpSourceView:
+async def get_sftp_source(
+    tenant_id: uuid.UUID, session: AsyncSession, source_id: uuid.UUID | None = None
+) -> SftpSourceView:
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
-        return _view(await _source(session, tenant_id))
+        return _view(await _source(session, tenant_id, source_id))
 
 
 async def save_sftp_source(
@@ -122,13 +124,11 @@ async def save_sftp_source(
     command: SftpSourceCommand,
     settings: Settings,
     session: AsyncSession,
+    source_id: uuid.UUID | None = None,
 ) -> SftpSourceView:
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
-        source = await _source(session, tenant_id, lock=True)
-        if source is None:
-            source = DirectorySftpSource(tenant_id=tenant_id)
-            session.add(source)
+        source = await _source(session, tenant_id, source_id, lock=True)
         moved = (source.host, source.port) != (command.host.strip(), command.port)
         source.enabled = command.enabled
         source.host = command.host.strip()
@@ -152,10 +152,12 @@ async def save_sftp_source(
             actor_user_id=actor.user.id,
             subject_user_id=actor.user.id,
             event_type="directory.sftp_updated",
-            entity_type="directory_sftp_source",
-            entity_id=None,
+            entity_type="directory_source",
+            entity_id=source.id,
             entity_reference=f"{source.host}:{source.port}",
-            summary=f"Updated the HR SFTP connection to {source.host}:{source.port}.",
+            summary=(
+                f"Updated the HR SFTP connection of {source.name} to {source.host}:{source.port}."
+            ),
             details={
                 "host": source.host,
                 "port": source.port,
@@ -170,18 +172,20 @@ async def save_sftp_source(
 
 
 async def check_server_key(
-    tenant_id: uuid.UUID, settings: Settings, session: AsyncSession
+    tenant_id: uuid.UUID,
+    settings: Settings,
+    session: AsyncSession,
+    source_id: uuid.UUID | None = None,
 ) -> SftpActionResult:
-    snapshot = await _snapshot(session, tenant_id)
+    snapshot = await _snapshot(session, tenant_id, source_id)
     try:
         key, presented = await scan_host_key(snapshot, settings)  # type: ignore[arg-type]
     except SftpError as error:
-        view = await _record_outcome(session, tenant_id, "failed", str(error))
+        view = await _record_outcome(session, tenant_id, snapshot.id, "failed", str(error))
         return SftpActionResult(ok=False, message=str(error), source=view)
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
-        source = await _source(session, tenant_id, lock=True)
-        assert source is not None
+        source = await _source(session, tenant_id, snapshot.id, lock=True)
         source.presented_host_key = key
         view = _view(source)
     if view.trusted_fingerprint == presented:
@@ -199,12 +203,16 @@ async def check_server_key(
 
 
 async def trust_server_key(
-    tenant_id: uuid.UUID, actor: SessionIdentity, fingerprint_value: str, session: AsyncSession
+    tenant_id: uuid.UUID,
+    actor: SessionIdentity,
+    fingerprint_value: str,
+    session: AsyncSession,
+    source_id: uuid.UUID | None = None,
 ) -> SftpSourceView:
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
-        source = await _source(session, tenant_id, lock=True)
-        if source is None or not source.presented_host_key:
+        source = await _source(session, tenant_id, source_id, lock=True)
+        if not source.presented_host_key:
             raise SftpNotConfiguredError
         if fingerprint(source.presented_host_key) != fingerprint_value.strip():
             raise SftpNotConfiguredError
@@ -216,7 +224,7 @@ async def trust_server_key(
             actor_user_id=actor.user.id,
             subject_user_id=actor.user.id,
             event_type="directory.sftp_key_trusted",
-            entity_type="directory_sftp_source",
+            entity_type="directory_source",
             entity_id=source.id,
             entity_reference=f"{source.host}:{source.port}",
             summary=f"Trusted the SFTP server key {fingerprint_value.strip()}.",
@@ -226,15 +234,18 @@ async def trust_server_key(
 
 
 async def test_sftp_source(
-    tenant_id: uuid.UUID, settings: Settings, session: AsyncSession
+    tenant_id: uuid.UUID,
+    settings: Settings,
+    session: AsyncSession,
+    source_id: uuid.UUID | None = None,
 ) -> SftpActionResult:
-    snapshot = await _snapshot(session, tenant_id)
+    snapshot = await _snapshot(session, tenant_id, source_id)
     try:
         message = await test_connection(snapshot, settings)  # type: ignore[arg-type]
-        view = await _record_outcome(session, tenant_id, "tested", message)
+        view = await _record_outcome(session, tenant_id, snapshot.id, "tested", message)
         return SftpActionResult(ok=True, message=message, source=view)
     except SftpError as error:
-        view = await _record_outcome(session, tenant_id, "failed", str(error))
+        view = await _record_outcome(session, tenant_id, snapshot.id, "failed", str(error))
         return SftpActionResult(ok=False, message=str(error), source=view)
 
 
@@ -245,9 +256,10 @@ async def fetch_and_apply(
     actor: SessionIdentity | None,
     settings: Settings,
     session: AsyncSession,
+    source_id: uuid.UUID | None = None,
 ) -> SftpActionResult:
     """Download the newest report and run it through the normal, idempotent sync."""
-    snapshot = await _snapshot(session, tenant_id)
+    snapshot = await _snapshot(session, tenant_id, source_id)
     try:
         fetched = await fetch_latest(snapshot, settings)  # type: ignore[arg-type]
     except SftpError as error:
@@ -256,6 +268,7 @@ async def fetch_and_apply(
             session.add(
                 DirectoryRun(
                     tenant_id=tenant_id,
+                    source_id=snapshot.id,
                     file_name=f"{snapshot.host}:{snapshot.remote_path}"[:255],
                     file_sha256=hashlib.sha256(b"").hexdigest(),
                     source="sftp",
@@ -265,7 +278,7 @@ async def fetch_and_apply(
                     actor_user_id=actor.user.id if actor else None,
                 )
             )
-        view = await _record_outcome(session, tenant_id, "failed", str(error))
+        view = await _record_outcome(session, tenant_id, snapshot.id, "failed", str(error))
         return SftpActionResult(ok=False, message=str(error), source=view)
     run: DirectoryRunSummary = await run_directory_sync(
         tenant_id=tenant_id,
@@ -277,8 +290,9 @@ async def fetch_and_apply(
         session=session,
         apply=True,
         file_mtime=fetched.modified,
+        source_id=snapshot.id,
     )
-    archive_copy(inbox_folder(settings, tenant_slug), fetched, run.status)
+    archive_copy(inbox_folder(settings, tenant_slug, snapshot.slug), fetched, run.status)
     message = {
         "applied": f"Fetched and applied {fetched.name}.",
         "duplicate": f"{fetched.name} has not changed since it was last applied.",
@@ -287,7 +301,11 @@ async def fetch_and_apply(
         f"Fetched {fetched.name}, but it was {run.status}: {run.report.get('message', '')}",
     )
     view = await _record_outcome(
-        session, tenant_id, "ok" if run.status in ("applied", "duplicate") else run.status, message
+        session,
+        tenant_id,
+        snapshot.id,
+        "ok" if run.status in ("applied", "duplicate") else run.status,
+        message,
     )
     return SftpActionResult(
         ok=run.status in ("applied", "duplicate"), message=message, source=view, run=run

@@ -3,6 +3,13 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 
+from app.domains.ideas.charter_defaults import (
+    CharterDefaults,
+    CharterDefaultsCommand,
+    CharterDefaultsError,
+    get_charter_defaults,
+    update_charter_defaults,
+)
 from app.domains.ideas.comments import (
     CommentCommand,
     CommentForbiddenError,
@@ -35,7 +42,7 @@ from app.domains.ideas.controllers import (
     update_idea_bank_policy,
     withdraw_join_request,
 )
-from app.domains.ideas.dashboard import Dashboard, get_dashboard
+from app.domains.ideas.dashboard import Dashboard, DashboardFilterError, get_dashboard
 from app.domains.ideas.endorsements import (
     EndorsementAccessError,
     EndorsementNotFoundError,
@@ -90,9 +97,9 @@ async def get_ideas(
 
 @router.get("/submission-catalog", response_model=IdeaSubmissionCatalog)
 async def get_idea_submission_catalog(
-    _: AuthenticatedIdentity, tenant: TenantDependency, session: SessionDependency
+    identity: AuthenticatedIdentity, tenant: TenantDependency, session: SessionDependency
 ) -> IdeaSubmissionCatalog:
-    return await get_catalog(tenant.tenant_id, session)
+    return await get_catalog(tenant.tenant_id, session, user_id=identity.user.id)
 
 
 @router.get("/home-summary", response_model=HomeWorkspaceSummary)
@@ -117,10 +124,25 @@ async def read_exchange_rate(
 
 @router.get("/dashboard", response_model=Dashboard)
 async def read_dashboard(
-    identity: AuthenticatedIdentity, tenant: TenantDependency, session: SessionDependency
+    identity: AuthenticatedIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+    financial_year: int | None = Query(default=None, ge=2000, le=2100),
+    site_id: uuid.UUID | None = None,
+    month: str | None = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
 ) -> Dashboard:
-    """Organisation dashboard for Home (current financial year)."""
-    return await get_dashboard(tenant.tenant_id, identity.roles, session)
+    """Organisation dashboard for Home: a financial year, optionally one site and one month."""
+    try:
+        return await get_dashboard(
+            tenant.tenant_id,
+            identity.roles,
+            session,
+            financial_year=financial_year,
+            site_id=site_id,
+            month=month,
+        )
+    except DashboardFilterError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @router.get("/leaderboard", response_model=Leaderboard)
@@ -560,6 +582,26 @@ async def delete_draft(
         await delete_draft_idea(tenant.tenant_id, identity.user.id, idea_id, session)
     except IdeaNotFoundError as error:
         raise HTTPException(status_code=404, detail="Draft idea not found.") from error
+
+
+@admin_router.get("/charter-defaults", response_model=CharterDefaults)
+async def read_charter_defaults(
+    _: TenantAdminIdentity, tenant: TenantDependency, session: SessionDependency
+) -> CharterDefaults:
+    return await get_charter_defaults(tenant.tenant_id, session)
+
+
+@admin_router.put("/charter-defaults", response_model=CharterDefaults)
+async def write_charter_defaults(
+    command: CharterDefaultsCommand,
+    _: TenantAdminIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> CharterDefaults:
+    try:
+        return await update_charter_defaults(tenant.tenant_id, command, session)
+    except CharterDefaultsError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @admin_router.get("/idea-bank-policy", response_model=IdeaBankPolicySummary)

@@ -378,7 +378,7 @@ async def _resolve_workflow_stages(
             if group is None or not group.is_active or group.purpose != "approval":
                 raise ConfigurationConflictError(f"{stage.name}: choose an active approval group.")
             extra["group_name"] = group.name
-        if stage.on_unresolved == "fallback_group":
+        if stage.on_unresolved == "fallback_group" and stage.source != "dynamic":
             fallback = groups.get(str(stage.fallback_group_id))
             if fallback is None or not fallback.is_active or fallback.purpose != "approval":
                 raise ConfigurationConflictError(
@@ -390,7 +390,11 @@ async def _resolve_workflow_stages(
             if notify is None or not notify.is_active:
                 raise ConfigurationConflictError(f"{stage.name}: choose an active group to notify.")
             extra["notify_group_name"] = notify.name
-        resolved.append(WorkflowStage(**stage.model_dump(), approver_role=stage.source, **extra))
+        values = stage.model_dump()
+        if stage.source == "dynamic":
+            # A reporting manager or HoD who cannot be found is always skipped.
+            values.update(on_unresolved="skip", fallback_group_id=None)
+        resolved.append(WorkflowStage(**values, approver_role=stage.source, **extra))
     return resolved
 
 
@@ -457,6 +461,14 @@ async def publish_workflow_version(
             for record in await repository.list_workflow_assignees(session, tenant_id)
         }
         groups = await _groups_by_id(session, tenant_id)
+        if not any(
+            (stage.get("source") or "person") in ("person", "group") for stage in version.stages
+        ):
+            raise ConfigurationConflictError(
+                "Add at least one step with a fixed approver (a person or an approver group). "
+                "Reporting manager and HoD steps are skipped when they cannot be found, so a "
+                "workflow of only those steps could approve an idea with nobody reviewing it."
+            )
         for stage in version.stages:
             name = stage.get("name", "A stage")
             source = stage.get("source") or "person"
@@ -478,7 +490,7 @@ async def publish_workflow_version(
                     raise ConfigurationConflictError(
                         f"{name}: the approver group needs at least one person who can approve."
                     )
-            if stage.get("on_unresolved") == "fallback_group":
+            if stage.get("on_unresolved") == "fallback_group" and source != "dynamic":
                 fallback = groups.get(str(stage.get("fallback_group_id")))
                 if not fallback or not fallback.is_active:
                     raise ConfigurationConflictError(
@@ -689,7 +701,7 @@ async def preview_workflow(
         subject = await session.scalar(
             select(DirectoryEmployee).where(
                 DirectoryEmployee.tenant_id == tenant_id,
-                DirectoryEmployee.employee_id == command.employee_id.strip(),
+                DirectoryEmployee.employee_id == command.employee_id.strip().upper(),
             )
         )
         if subject is None:

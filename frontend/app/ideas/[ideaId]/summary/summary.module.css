@@ -9,6 +9,7 @@
 .byline { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; margin: 0 0 2rem; color: var(--muted); font-size: var(--tp-text-sm); }
 /* The approval stamp sits in the top-right of the page, like a stamp on a paper form. */
 .stampSlot { float: right; margin: -.25rem .25rem 1rem 1.5rem; }
+.stampSlot[data-below-ribbon] { margin-top: 4.5rem; }
 @media (max-width: 40rem) { .stampSlot { float: none; margin: 0 0 1rem; } }
 .person { display: inline-flex; align-items: center; gap: .5rem; color: var(--ink); font-weight: 650; }
 .person > span { display: grid; width: 1.75rem; height: 1.75rem; border-radius: 50%; place-items: center; background: var(--tp-blue-soft); color: var(--blue-deep); font-size: var(--tp-text-xs); font-weight: 700; }
@@ -79,3 +80,11 @@
 .requests article p { margin: .35rem 0 0; color: var(--ink); font-size: var(--tp-text-sm); line-height: 1.5; }
 .requestActions { display: flex; flex-wrap: wrap; gap: .5rem; }
 @media (max-width: 40rem) { .requests article { grid-template-columns: auto minmax(0, 1fr); } .requestActions { grid-column: 1 / -1; } }
+
+/* Section headings carry a blue stripe so they stand apart from the details beneath them. */
+.sections { position: relative; min-width: 0; }
+/* Each section is one white card; its heading is a solid-colour strip across the top of it. */
+.sections > section:has(> h2) { overflow: hidden; margin-bottom: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-overlay); padding: 0 1.1rem 1.1rem; background: var(--tp-surface); }
+.sections > section > h2 { margin: 0 -1.1rem 1rem; border-bottom: 1px solid var(--line); padding: .6rem 1.1rem; background: var(--tp-blue-soft); color: var(--blue-deep); font-size: var(--tp-text-md); letter-spacing: -.01em; line-height: 1.3; }
+/* Details already sit in a grid: inside the card they lose their own box. */
+.sections > section > dl { margin: -1rem -1.1rem -1.1rem; border: 0; border-radius: 0; }

@@ -1,9 +1,9 @@
 "use client";
 
 import { isWorkspaceAdmin, roleNames } from "@/lib/roles";
-import { BellRing, Camera, FileClock, LogOut, Save, Trash2, TrendingUp, UserRound } from "lucide-react";
+import { BellRing, Camera, Check, FileClock, LogOut, Trash2, TrendingUp, UserRound } from "lucide-react";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { AuditLog } from "@/app/audit/audit-workspace";
 import { ProfileAvatar } from "@/components/app/profile-avatar";
@@ -15,7 +15,12 @@ import { useSession } from "@/lib/use-session";
 import styles from "./profile.module.css";
 
 type Settings = { email_idea_updates: boolean; email_approval_updates: boolean; compact_lists: boolean; timezone: string };
-type Profile = { display_name: string; email: string; tenant_name: string; roles: string[]; settings: Settings; contributions: Array<{ date: string; count: number }>; total_ideas: number; submitted_ideas: number; has_photo: boolean; avatar_updated_at: string | null };
+type Profile = { display_name: string; email: string; tenant_name: string; roles: string[]; settings: Settings; contributions: Array<{ date: string; count: number }>; total_ideas: number; submitted_ideas: number; has_photo: boolean; avatar_updated_at: string | null;
+  site_id: string | null; department_id: string | null; org_source: string;
+  sites: OrgOption[]; departments: OrgOption[] };
+type OrgOption = { id: string; name: string; site_ids: string[]; applies_to_all_sites: boolean };
+/** What the person can change; it saves itself a moment after each change. */
+type Draft = { name: string; settings: Settings; site_id: string | null; department_id: string | null };
 
 const timezones = [
   { value: "Asia/Kolkata", label: "India", description: "Asia / Kolkata" },
@@ -29,9 +34,10 @@ export function ProfileWorkspace() {
   const router = useRouter();
   const { session, loading: sessionLoading } = useSession();
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [name, setName] = useState("");
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [busy, setBusy] = useState<"" | "save" | "photo" | "signout">("");
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const savedKey = useRef("");
+  const [busy, setBusy] = useState<"" | "photo" | "signout">("");
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
@@ -39,7 +45,9 @@ export function ProfileWorkspace() {
     apiRequest("/profile").then(async (response) => {
       if (!response.ok) throw new Error("Profile could not be loaded.");
       const payload = await response.json() as Profile;
-      setProfile(payload); setName(payload.display_name); setSettings(payload.settings);
+      const loaded = { name: payload.display_name, settings: payload.settings, site_id: payload.site_id, department_id: payload.department_id };
+      savedKey.current = JSON.stringify(loaded);
+      setProfile(payload); setDraft(loaded);
     }).catch((error: Error) => setNotice({ tone: "error", text: error.message }));
   }, [session]);
 
@@ -50,19 +58,28 @@ export function ProfileWorkspace() {
     return [...Array.from({ length: leading }, () => null), ...cells];
   }, [profile]);
 
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault(); if (!settings) return;
-    setBusy("save"); setNotice(null);
-    try {
-      const response = await apiRequest("/profile", { method: "PATCH", body: JSON.stringify({ display_name: name.trim(), settings }) });
-      if (!response.ok) throw new Error("Your profile could not be saved. Check the name and try again.");
-      const updated = await response.json() as Profile;
-      setProfile(updated); setName(updated.display_name); setSettings(updated.settings);
-      window.dispatchEvent(new CustomEvent("transpire:profile-updated", { detail: { displayName: updated.display_name } }));
-      setNotice({ tone: "success", text: "Profile and preferences saved." });
-    } catch (error) { setNotice({ tone: "error", text: error instanceof Error ? error.message : "Profile could not be saved." }); }
-    finally { setBusy(""); }
-  };
+  // Auto-save: every change is sent a moment after the person stops typing.
+  useEffect(() => {
+    if (!draft) return;
+    const key = JSON.stringify(draft);
+    if (key === savedKey.current || draft.name.trim().length < 2) return;
+    const timer = window.setTimeout(async () => {
+      setSaveState("saving");
+      try {
+        const response = await apiRequest("/profile", { method: "PATCH", body: JSON.stringify({ display_name: draft.name.trim(), settings: draft.settings, site_id: draft.site_id, department_id: draft.department_id }) });
+        const body = await response.json().catch(() => null) as Profile | { detail?: string } | null;
+        if (!response.ok) throw new Error(typeof (body as { detail?: unknown } | null)?.detail === "string" ? (body as { detail: string }).detail : "Your changes couldn't be saved. Try again.");
+        const updated = body as Profile;
+        savedKey.current = key;
+        setProfile(updated);
+        setSaveState("saved");
+        window.dispatchEvent(new CustomEvent("transpire:profile-updated", { detail: { displayName: updated.display_name } }));
+      } catch (error) { setSaveState("error"); setNotice({ tone: "error", text: error instanceof Error ? error.message : "Your changes couldn't be saved." }); }
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [draft]);
+
+  const change = (patch: Partial<Draft>) => setDraft((current) => current ? { ...current, ...patch } : current);
 
   const signOut = async () => { setBusy("signout"); try { await apiRequest("/auth/logout", { method: "POST" }); } finally { router.replace("/sign-in"); } };
 
@@ -95,30 +112,31 @@ export function ProfileWorkspace() {
     finally { setBusy(""); }
   };
 
-  if (sessionLoading || !session || !profile || !settings) return <main className={styles.loading} aria-busy="true">Preparing your profile…</main>;
+  if (sessionLoading || !session || !profile || !draft) return <main className={styles.loading} aria-busy="true">Preparing your profile…</main>;
 
   return <AdminShell session={session} active="profile" title="Profile">
     {notice ? <DismissibleNotice tone={notice.tone} onDismiss={() => setNotice(null)}>{notice.text}</DismissibleNotice> : null}
-    <form className={styles.layout} onSubmit={(event) => void save(event)}>
+    <form className={styles.layout} onSubmit={(event) => event.preventDefault()}>
       <div className={styles.stack}>
         <SectionCard icon={<UserRound size={17} />} title="Your details">
           <div className={styles.identity}>
-            <div className={styles.profileHeader}><ProfileAvatar name={name || profile.display_name} size="large" hasPhoto={profile.has_photo} /><div><strong>{name || profile.display_name}</strong><div className={styles.photoActions}><label><Camera size={16} />{profile.has_photo ? "Replace photo" : "Add photo"}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void uploadPhoto(event.target.files?.[0]); event.target.value = ""; }} /></label>{profile.has_photo ? <button type="button" onClick={() => void removePhoto()} disabled={Boolean(busy)}><Trash2 size={16} />Remove</button> : null}</div><small>JPEG, PNG, or WebP. Maximum 2 MB.</small></div></div>
+            <div className={styles.profileHeader}><ProfileAvatar name={draft.name || profile.display_name} size="large" hasPhoto={profile.has_photo} /><div><strong>{draft.name || profile.display_name}</strong><div className={styles.photoActions}><label><Camera size={16} />{profile.has_photo ? "Replace photo" : "Add photo"}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void uploadPhoto(event.target.files?.[0]); event.target.value = ""; }} /></label>{profile.has_photo ? <button type="button" onClick={() => void removePhoto()} disabled={Boolean(busy)}><Trash2 size={16} />Remove</button> : null}</div><small>JPEG, PNG, or WebP. Maximum 2 MB.</small></div></div>
             <div className={styles.fields}>
-              <label className={styles.field}><span>Display name</span><input value={name} minLength={2} maxLength={200} required onChange={(event) => setName(event.target.value)} /></label>
+              <label className={styles.field}><span>Display name</span><input value={draft.name} minLength={2} maxLength={200} required onChange={(event) => change({ name: event.target.value })} />{draft.name.trim().length < 2 ? <small className={styles.fieldError}>Enter at least 2 characters.</small> : null}</label>
               <div className={styles.readOnly}><span>Email address</span><strong>{profile.email}</strong><small>Managed by your authenticated account.</small></div>
             </div>
+            <WorkLocation profile={profile} draft={draft} onChange={change} />
             <dl className={styles.facts}><div><dt>Organisation</dt><dd>{profile.tenant_name}</dd></div><div><dt>Access</dt><dd>{roleNames(profile.roles)}</dd></div></dl>
           </div>
         </SectionCard>
         <SectionCard icon={<BellRing size={17} />} title="Preferences">
           <div className={styles.preferences}>
-            <Preference label="Idea lifecycle emails" description="Receive status and charter updates for ideas you own." value={settings.email_idea_updates} onChange={(value) => setSettings({ ...settings, email_idea_updates: value })} />
-            <Preference label="Approval assignment emails" description="Be notified when an approval stage becomes yours." value={settings.email_approval_updates} onChange={(value) => setSettings({ ...settings, email_approval_updates: value })} />
-            <Preference label="Compact list density" description="Show more list rows when this preference is supported." value={settings.compact_lists} onChange={(value) => setSettings({ ...settings, compact_lists: value })} />
-            <div className={styles.timezone}><SelectField id="profile-timezone" name="timezone" label="Timezone" value={settings.timezone} options={timezones} onChange={(value) => setSettings({ ...settings, timezone: value })} /></div>
+            <Preference label="Idea lifecycle emails" description="Receive status and charter updates for ideas you own." value={draft.settings.email_idea_updates} onChange={(value) => change({ settings: { ...draft.settings, email_idea_updates: value } })} />
+            <Preference label="Approval assignment emails" description="Be notified when an approval stage becomes yours." value={draft.settings.email_approval_updates} onChange={(value) => change({ settings: { ...draft.settings, email_approval_updates: value } })} />
+            <Preference label="Compact list density" description="Show more list rows when this preference is supported." value={draft.settings.compact_lists} onChange={(value) => change({ settings: { ...draft.settings, compact_lists: value } })} />
+            <div className={styles.timezone}><SelectField id="profile-timezone" name="timezone" label="Timezone" value={draft.settings.timezone} options={timezones} onChange={(value) => change({ settings: { ...draft.settings, timezone: value } })} /></div>
           </div>
-          <div className={styles.actions}><button className={styles.secondary} type="button" onClick={() => void signOut()} disabled={Boolean(busy)}><LogOut size={16} />{busy === "signout" ? "Signing out" : "Sign out"}</button><button className={styles.primary} type="submit" disabled={Boolean(busy) || name.trim().length < 2}><Save size={16} />{busy === "save" ? "Saving" : "Save profile"}</button></div>
+          <div className={styles.actions}><span className={styles.saveState} data-state={saveState} aria-live="polite">{saveState === "saving" ? "Saving…" : saveState === "error" ? "Not saved" : saveState === "saved" ? <><Check size={15} aria-hidden="true" />All changes saved</> : "Changes save automatically"}</span><button className={styles.secondary} type="button" onClick={() => void signOut()} disabled={Boolean(busy)}><LogOut size={16} />{busy === "signout" ? "Signing out" : "Sign out"}</button></div>
         </SectionCard>
       </div>
       <SectionCard className={styles.rhythm} icon={<TrendingUp size={17} />} title="Your activity" description="Ideas submitted in the last 12 months" tinted>
@@ -139,3 +157,14 @@ function Preference({ label, description, value, onChange }: { label: string; de
   return <button className={styles.preference} type="button" aria-pressed={value} onClick={() => onChange(!value)}><span><strong>{label}</strong><small>{description}</small></span><i data-on={value}><b /></i></button>;
 }
 
+
+/** Site and department: set from the HR file, changeable here until the next HR file says otherwise. */
+function WorkLocation({ profile, draft, onChange }: { profile: Profile; draft: Draft; onChange: (patch: Partial<Draft>) => void }) {
+  if (!profile.sites.length && !profile.departments.length) return null;
+  const departments = profile.departments.filter((item) => !draft.site_id || item.applies_to_all_sites || !item.site_ids.length || item.site_ids.includes(draft.site_id));
+  return <div className={styles.fields}>
+    {profile.sites.length ? <SelectField id="profile-site" name="site_id" label="Site" value={draft.site_id ?? ""} options={[{ value: "", label: "Not set" }, ...profile.sites.map((item) => ({ value: item.id, label: item.name }))]} onChange={(value) => onChange({ site_id: value || null, department_id: departments.some((item) => item.id === draft.department_id && (!value || item.applies_to_all_sites || !item.site_ids.length || item.site_ids.includes(value))) ? draft.department_id : null })} /> : null}
+    {profile.departments.length ? <SelectField id="profile-department" name="department_id" label="Department" value={draft.department_id ?? ""} options={[{ value: "", label: "Not set" }, ...departments.map((item) => ({ value: item.id, label: item.name }))]} onChange={(value) => onChange({ department_id: value || null })} /> : null}
+    <small className={styles.orgNote}>{profile.org_source === "hr" ? "From the HR file. " : profile.org_source === "self" ? "Set by you. " : ""}New ideas start with these. The next HR file updates them if it says otherwise.</small>
+  </div>;
+}

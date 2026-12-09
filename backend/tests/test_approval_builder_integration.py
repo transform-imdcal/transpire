@@ -122,9 +122,10 @@ async def test_hr_directory_drives_dynamic_approvals() -> None:
         client() as fiona,
     ):
         owner_h = await _join(owner, tenant_id, prefix, owner_email)
+        primary = (await owner.get(f"{prefix}/admin/directory")).json()["sources"][0]
         settings_saved = await owner.put(
-            f"{prefix}/admin/directory/settings",
-            json={"allowed_email_domains": ["example.com"]},
+            f"{prefix}/admin/directory/sources/{primary['id']}",
+            json={"name": primary["name"], "allowed_email_domains": ["example.com"]},
             headers=owner_h,
         )
         assert settings_saved.status_code == 200, settings_saved.text

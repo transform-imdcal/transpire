@@ -1,7 +1,7 @@
 "use client";
 
 import { Pencil, Plus, Power } from "lucide-react";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import type { AdminRoute } from "@/components/admin/admin-nav";
 import { SidePanel, StatusFilter, type StatusFilterValue } from "@/components/admin/side-panel";
@@ -55,6 +55,9 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
   const [siteFilter, setSiteFilter] = useState("");
   const [editor, setEditor] = useState<Editor>(null);
   const [deactivating, setDeactivating] = useState<Item | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkDeactivating, setBulkDeactivating] = useState(false);
+  const selectable = kind === "category";
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -96,6 +99,29 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
       && (!siteFilter || item.applies_to_all_sites || item.site_ids.includes(siteFilter))
       && (!term || `${item.name} ${item.code}`.toLocaleLowerCase().includes(term)));
   }, [items, query, siteFilter, status]);
+
+  const selectedVisible = visible.filter((item) => selected.has(item.id));
+  const allVisibleSelected = visible.length > 0 && selectedVisible.length === visible.length;
+  const someVisibleSelected = selectedVisible.length > 0 && !allVisibleSelected;
+  const toActivate = selectedVisible.filter((item) => !item.is_active);
+  const toDeactivate = selectedVisible.filter((item) => item.is_active);
+  const toggleOne = (id: string) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  const toggleAllVisible = () => setSelected(allVisibleSelected ? new Set() : new Set(visible.map((item) => item.id)));
+
+  const setActiveMany = async (targets: Item[], isActive: boolean) => {
+    if (!targets.length) return;
+    setBusy("bulk"); flash("");
+    try {
+      const results = await Promise.all(targets.map((item) => apiRequest(`/admin/configuration/master-data/${item.kind}/${item.id}`, { method: "PATCH", body: JSON.stringify({ is_active: isActive }) }).then((response) => response.ok).catch(() => false)));
+      const failed = results.filter((ok) => !ok).length;
+      const done = targets.length - failed;
+      const noun = (count: number) => lc(count === 1 ? labels[kind].singular : labels[kind].plural);
+      if (failed) flash(`${done ? `${done} ${noun(done)} ${isActive ? "reactivated" : "deactivated"}. ` : ""}${failed} ${noun(failed)} could not be changed. Retry in a moment.`, true);
+      else flash(`${done} ${noun(done)} ${isActive ? "reactivated" : "deactivated"}.`);
+      setSelected(new Set(targets.filter((_, index) => !results[index]).map((item) => item.id)));
+      await load();
+    } finally { setBusy(""); }
+  };
 
   const save = async (event: FormEvent<HTMLFormElement>, target: Kind, existing?: Item, parentId?: string) => {
     event.preventDefault();
@@ -144,17 +170,27 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
           <StatusFilter value={status} onChange={setStatus} counts={counts} />
         </div>
       </div>
+      {selectable && selectedVisible.length ? <div className={styles.bulkBar} role="region" aria-label={`Selected ${lc(labels[kind].plural)}`}>
+        <strong>{selectedVisible.length} selected</strong>
+        <div className={styles.actions}>
+          {toActivate.length ? <button type="button" disabled={busy !== ""} onClick={() => void setActiveMany(toActivate, true)}><Power size={14} aria-hidden="true" />{busy === "bulk" ? "Working" : `Reactivate ${toActivate.length}`}</button> : null}
+          {toDeactivate.length ? <button type="button" data-tone="danger" disabled={busy !== ""} onClick={() => setBulkDeactivating(true)}><Power size={14} aria-hidden="true" />Deactivate {toDeactivate.length}</button> : null}
+          <button type="button" disabled={busy !== ""} onClick={() => setSelected(new Set())}>Clear selection</button>
+        </div>
+      </div> : null}
       {!loaded ? <p className={styles.empty}>Loading {lc(labels[kind].plural)}</p>
         : !items.length ? <div className={styles.empty}><p>{config.empty}</p></div>
         : <div className={styles.tableWrap}><table className={styles.table}>
           <thead><tr>
+            {selectable ? <th scope="col" className={styles.check}>{visible.length ? <SelectAllBox checked={allVisibleSelected} indeterminate={someVisibleSelected} label={allVisibleSelected ? "Clear selection" : `Select all ${visible.length} ${lc(labels[kind].plural)} shown`} onChange={toggleAllVisible} /> : null}</th> : null}
             <th scope="col">Name</th><th scope="col">Code</th>
             {kind === "site" ? <th scope="col">Departments</th> : null}
             {kind === "department" ? <th scope="col">Available at</th> : null}
             {kind === "category" ? <th scope="col">Subcategories</th> : null}
             <th scope="col">Status</th><th scope="col"><span className={shared.srOnly}>Actions</span></th>
           </tr></thead>
-          <tbody>{visible.map((item) => <tr key={item.id} data-inactive={!item.is_active}>
+          <tbody>{visible.map((item) => <tr key={item.id} data-inactive={!item.is_active} data-selected={selectable && selected.has(item.id)}>
+            {selectable ? <td className={styles.check}><input type="checkbox" aria-label={`Select ${item.name}`} checked={selected.has(item.id)} onChange={() => toggleOne(item.id)} /></td> : null}
             <td><strong>{item.name}</strong></td>
             <td><span className={styles.code}>{item.code}</span></td>
             {kind === "site" ? <td className={styles.numeric}>{departmentsAtSite(item)}</td> : null}
@@ -195,7 +231,14 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
     </SidePanel>
 
     <ConfirmDialog open={Boolean(deactivating)} title={`Deactivate ${deactivating?.name ?? ""}?`} description="It stays on existing ideas and reports, but people can no longer choose it. You can reactivate it later." confirmLabel="Deactivate" busyLabel="Deactivating" busy={busy.startsWith("toggle")} onClose={() => setDeactivating(null)} onConfirm={async () => { if (deactivating) await setActive(deactivating, false); setDeactivating(null); }} />
+    <ConfirmDialog open={bulkDeactivating} title={`Deactivate ${toDeactivate.length} ${lc(toDeactivate.length === 1 ? labels[kind].singular : labels[kind].plural)}?`} description="They stay on existing ideas and reports, but people can no longer choose them. You can reactivate them later." confirmLabel="Deactivate" busyLabel="Deactivating" busy={busy === "bulk"} onClose={() => setBulkDeactivating(false)} onConfirm={async () => { await setActiveMany(toDeactivate, false); setBulkDeactivating(false); }} />
   </AdminShell>;
+}
+
+function SelectAllBox({ checked, indeterminate, label, onChange }: { checked: boolean; indeterminate: boolean; label: string; onChange: () => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (ref.current) ref.current.indeterminate = indeterminate; }, [indeterminate]);
+  return <input ref={ref} type="checkbox" aria-label={label} checked={checked} onChange={onChange} />;
 }
 
 function RecordForm({ kind, item, sites, busy, onSubmit, onCancel }: { kind: Kind; item?: Item; sites: Item[]; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>, item?: Item) => void; onCancel?: () => void }) {

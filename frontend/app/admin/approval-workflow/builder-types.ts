@@ -107,7 +107,7 @@ export function stageProblems(stage: BuilderStage): string[] {
   if (stage.source === "dynamic" && !stage.relationship) problems.push("Choose RM or HoD");
   if (stage.source === "group" && !stage.group_id) problems.push("Choose an approver group");
   if (stage.source === "person" && !stage.assignee_membership_id) problems.push("Choose a person");
-  if (stage.on_unresolved === "fallback_group" && !stage.fallback_group_id) problems.push("Choose the fallback group");
+  if (stage.source !== "dynamic" && stage.on_unresolved === "fallback_group" && !stage.fallback_group_id) problems.push("Choose the fallback group");
   if (stage.notify_kind === "group" && !stage.notify_group_id) problems.push("Choose the group to notify");
   if (!Number.isFinite(stage.sla_hours) || stage.sla_hours < 1) problems.push("Set a response time");
   return problems;
@@ -129,8 +129,8 @@ export function toPayload(stages: BuilderStage[]) {
       group_id: stage.source === "group" ? stage.group_id : null,
       assignee_membership_id: stage.source === "person" ? stage.assignee_membership_id : null,
       mode: stage.mode,
-      on_unresolved: stage.on_unresolved,
-      fallback_group_id: stage.on_unresolved === "fallback_group" ? stage.fallback_group_id : null,
+      on_unresolved: stage.source === "dynamic" ? "skip" : stage.on_unresolved,
+      fallback_group_id: stage.source !== "dynamic" && stage.on_unresolved === "fallback_group" ? stage.fallback_group_id : null,
       skip_if_same_as_previous: stage.skip_if_same_as_previous,
       notify_kind: stage.notify_kind,
       notify_group_id: stage.notify_kind === "group" ? stage.notify_group_id : null,

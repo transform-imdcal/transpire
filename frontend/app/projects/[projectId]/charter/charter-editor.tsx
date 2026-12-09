@@ -176,17 +176,17 @@ export function CharterEditor({ projectId, embedded = false, onOpenDelivery }: {
       </div>
     </Section> : null}
 
-    {editable && step === 2 ? <Section title={isKaizen ? "When will it happen?" : "What will change, and by when?"} intro={isKaizen ? "Set the dates for this Kaizen." : "Be specific about what this project covers and what success looks like."}>
+    {editable && step === 2 ? <Section title="What will change, and by when?" intro={`Be specific about what this ${isKaizen ? "Kaizen" : "project"} covers and what success looks like.`}>
       <div className={styles.card}>
         <div className={styles.grid}>
           <DateField label="Start date" value={draft.start_date} onChange={(value) => update({ start_date: value })} />
           <DateField label={isKaizen ? "Completion date" : "Target completion"} value={draft.target_completion_date} onChange={(value) => update({ target_completion_date: value })} fromIdea={idea.target_completion_date === draft.target_completion_date && Boolean(idea.target_completion_date)} min={dayAfter(draft.start_date)} error={datesOutOfOrder(draft) ? "Must be after the start date." : undefined} />
         </div>
-        {!isKaizen ? <>
-          <TextField label="In scope" hint="Processes, lines, or areas this project changes." value={draft.in_scope} onChange={(value) => update({ in_scope: value })} placeholder="Feed water line from DM plant to Boiler 2, including the new pre-heater." />
-          <TextField label="Out of scope" hint="What is explicitly not part of this project." value={draft.out_of_scope} onChange={(value) => update({ out_of_scope: value })} placeholder="Boiler 1 and steam distribution." />
+        <>
+          <TextField label="In scope" hint={`Processes, lines, or areas this ${isKaizen ? "Kaizen" : "project"} changes.`} value={draft.in_scope} onChange={(value) => update({ in_scope: value })} placeholder="Feed water line from DM plant to Boiler 2, including the new pre-heater." />
+          <TextField label="Out of scope" hint={`What is explicitly not part of this ${isKaizen ? "Kaizen" : "project"}.`} value={draft.out_of_scope} onChange={(value) => update({ out_of_scope: value })} placeholder="Boiler 1 and steam distribution." />
           <TextField label="Objective" hint="Specific, measurable, achievable, relevant, and time-bound." value={draft.objective} onChange={(value) => update({ objective: value })} placeholder={`Reduce ${idea.kpi_hint || "fuel use"} from ${measure(idea.current_state, idea.baseline_uom) || "the baseline"} to ${measure(idea.target_state, idea.target_uom) || "the target"} by ${idea.target_completion_date ? formatDate(idea.target_completion_date) : "the target date"}.`} />
-        </> : null}
+        </>
         {needsLocation ? <div className={styles.grid}>
           {catalog.sites.length ? <SelectField id="charter-site" name="site_id" label="Site" value={draft.site_id ?? ""} onChange={(value) => update({ site_id: value || null, department_id: departments.some((item) => item.id === draft.department_id) ? draft.department_id : null })} options={[{ value: "", label: "Select a site" }, ...catalog.sites.map((item) => ({ value: item.id, label: item.name }))]} /> : null}
           {catalog.departments.length ? <SelectField id="charter-department" name="department_id" label="Department" value={draft.department_id ?? ""} onChange={(value) => update({ department_id: value || null })} options={[{ value: "", label: "Select a department" }, ...departments.map((item) => ({ value: item.id, label: item.name }))]} /> : null}
@@ -214,10 +214,10 @@ export function CharterEditor({ projectId, embedded = false, onOpenDelivery }: {
           <Fact label={sponsorLabel}>{nameOf(draft.sponsor_user_id, draft.sponsor) || "Not chosen"}</Fact>
           <Fact label="Team" wide>{draft.team_members.length ? draft.team_members.join(", ") : "No team members yet"}</Fact>
         </ReviewGroup>
-        <ReviewGroup title={isKaizen ? "Dates" : "Scope and goal"} onEdit={editable ? () => setStep(2) : undefined}>
+        <ReviewGroup title="Scope and goal" onEdit={editable ? () => setStep(2) : undefined}>
           <Fact label="Start date">{draft.start_date ? formatDate(draft.start_date) : "Not set"}</Fact>
           <Fact label={isKaizen ? "Completion date" : "Target completion"}>{draft.target_completion_date ? formatDate(draft.target_completion_date) : "Not set"}</Fact>
-          {!isKaizen ? <><Fact label="In scope" wide>{draft.in_scope || "Not provided"}</Fact><Fact label="Out of scope" wide>{draft.out_of_scope || "Not provided"}</Fact><Fact label="Objective" wide>{draft.objective || "Not provided"}</Fact></> : null}
+          <Fact label="In scope" wide>{draft.in_scope || "Not provided"}</Fact><Fact label="Out of scope" wide>{draft.out_of_scope || "Not provided"}</Fact><Fact label="Objective" wide>{draft.objective || "Not provided"}</Fact>
           {isLss ? <Fact label="Belt level">{draft.belt_level || "Not chosen"}</Fact> : null}
         </ReviewGroup>
         <ReviewGroup title="Plan" onEdit={editable ? () => setStep(3) : undefined}>
@@ -380,7 +380,7 @@ function missingFields(charter: Charter, isKaizen: boolean, needsSite: boolean, 
     [Boolean(charter.start_date), "Start date", 2],
     [Boolean(charter.target_completion_date), isKaizen ? "Completion date" : "Target completion", 2],
     [!datesOutOfOrder(charter), isKaizen ? "Completion date after the start date" : "Target completion after the start date", 2],
-    ...(!isKaizen ? [[Boolean(charter.in_scope.trim()), "In scope", 2], [Boolean(charter.out_of_scope.trim()), "Out of scope", 2], [Boolean(charter.objective.trim()), "Objective", 2]] as Array<[boolean, string, Step]> : []),
+    [Boolean(charter.in_scope.trim()), "In scope", 2], [Boolean(charter.out_of_scope.trim()), "Out of scope", 2], [Boolean(charter.objective.trim()), "Objective", 2],
     ...planProblems(charter).map((problem) => [false, problem, 3] as [boolean, string, Step]),
     [!needsSite || Boolean(charter.site_id), "Site", 2],
     [!needsDepartment || Boolean(charter.department_id), "Department", 2],

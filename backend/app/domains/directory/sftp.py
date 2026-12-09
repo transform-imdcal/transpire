@@ -24,7 +24,7 @@ import asyncssh
 
 from app.core.config import Settings
 from app.core.secrets import decrypt_secret
-from app.domains.directory.models import DirectorySftpSource
+from app.domains.directory.models import DirectorySource
 from app.domains.directory.parser import MAX_FILE_BYTES
 
 REPORT_SUFFIXES = (".xlsx", ".csv")
@@ -91,7 +91,7 @@ def _isolated(settings: Settings) -> dict[str, object]:
     }
 
 
-async def scan_host_key(source: DirectorySftpSource, settings: Settings) -> tuple[str, str]:
+async def scan_host_key(source: DirectorySource, settings: Settings) -> tuple[str, str]:
     """Ask the server for its public key without logging in. Returns (key, fingerprint)."""
     address = await resolve_destination(source.host, source.port, settings)
     try:
@@ -112,7 +112,7 @@ def fingerprint(public_key: str | None) -> str | None:
     return asyncssh.import_public_key(public_key).get_fingerprint("sha256")
 
 
-async def _connect(source: DirectorySftpSource, settings: Settings) -> asyncssh.SSHClientConnection:
+async def _connect(source: DirectorySource, settings: Settings) -> asyncssh.SSHClientConnection:
     if not source.trusted_host_key:
         raise SftpError("Check the server and trust its key before connecting.")
     if not source.username or not source.encrypted_secret:
@@ -175,7 +175,7 @@ async def _pick_file(sftp: asyncssh.SFTPClient, remote_path: str) -> tuple[str, 
     return path, float(attrs.mtime or 0), int(attrs.size or 0)
 
 
-async def test_connection(source: DirectorySftpSource, settings: Settings) -> str:
+async def test_connection(source: DirectorySource, settings: Settings) -> str:
     """Log in and find the report without downloading it. Returns a readable result."""
     async with (
         await _connect(source, settings) as connection,
@@ -186,7 +186,7 @@ async def test_connection(source: DirectorySftpSource, settings: Settings) -> st
     return f"Connected. Latest report: {Path(path).name} ({size:,} bytes, modified {stamp})."
 
 
-async def fetch_latest(source: DirectorySftpSource, settings: Settings) -> FetchedFile:
+async def fetch_latest(source: DirectorySource, settings: Settings) -> FetchedFile:
     async with (
         await _connect(source, settings) as connection,
         connection.start_sftp_client() as sftp,

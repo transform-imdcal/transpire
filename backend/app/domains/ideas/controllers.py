@@ -36,6 +36,7 @@ from app.domains.ideas.approval_routing import (
     complete_task,
     instantiate_round,
 )
+from app.domains.ideas.charter_defaults import default_oe_lead
 from app.domains.ideas.comments import unanswered_for
 from app.domains.ideas.fx import ExchangeRateUnavailableError, get_inr_usd_rate
 from app.domains.ideas.models import (
@@ -698,6 +699,9 @@ async def get_idea_summary(
         project_id = await session.scalar(
             select(Project.id).where(Project.tenant_id == tenant_id, Project.idea_id == idea.id)
         )
+        project_status = await session.scalar(
+            select(Project.status).where(Project.tenant_id == tenant_id, Project.idea_id == idea.id)
+        )
         people = await team_people_for_idea(session, tenant_id, idea)
         # The decision stamp: approved or rejected, when, and by whom. Only people who manage the
         # idea see it; the Idea Bank is open to everyone and shows the idea itself, not its review.
@@ -720,7 +724,9 @@ async def get_idea_summary(
             decision=decision if final else None,
             decided_at=final.actioned_at if final else None,
             decided_by=final.assignee_name if final else None,
+            decided_stage=final.stage_name if final else None,
             project_id=project_id if manager else None,
+            project_status=project_status,
             people=people,
             **{
                 **bank_entry_fields(
@@ -758,9 +764,20 @@ async def get_idea_summary(
         )
 
 
-async def get_catalog(tenant_id: uuid.UUID, session: AsyncSession) -> IdeaSubmissionCatalog:
+async def get_catalog(
+    tenant_id: uuid.UUID, session: AsyncSession, *, user_id: uuid.UUID | None = None
+) -> IdeaSubmissionCatalog:
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
+        member = (
+            await session.scalar(
+                select(Membership).where(
+                    Membership.tenant_id == tenant_id, Membership.user_id == user_id
+                )
+            )
+            if user_id
+            else None
+        )
         grouped: dict[str, list[CatalogItem]] = {
             "site": [],
             "department": [],
@@ -856,6 +873,8 @@ async def get_catalog(tenant_id: uuid.UUID, session: AsyncSession) -> IdeaSubmis
             process_areas=grouped["process_area"],
             capex_subtypes=grouped["capex_subtype"],
             approval_contract=approval_contract,
+            default_site_id=member.site_id if member else None,
+            default_department_id=member.department_id if member else None,
         )
 
 
@@ -1201,6 +1220,7 @@ async def complete_approval(
         leader=submitter,
         kpi_hint=await _subcategory_kpi(session, tenant_id, idea.subcategory_id),
     )
+    await _apply_default_facilitator(session, tenant_id, idea, charter)
     session.add(charter)
     await session.flush()
     project = await open_project_for_approved_idea(
@@ -1436,15 +1456,11 @@ async def save_project_charter(
                 "start date": command.start_date,
                 "target completion": command.target_completion_date,
                 "KPI or metric": command.kpi_name.strip(),
+                # Kaizens and projects both state their scope and objective.
+                "in scope": command.in_scope.strip(),
+                "out of scope": command.out_of_scope.strip(),
+                "SMART objective": command.objective.strip(),
             }
-            if idea.idea_type == "project":
-                required.update(
-                    {
-                        "in scope": command.in_scope.strip(),
-                        "out of scope": command.out_of_scope.strip(),
-                        "SMART objective": command.objective.strip(),
-                    }
-                )
             missing = [label for label, value in required.items() if not value]
             if missing:
                 raise IdeaValidationError(
@@ -1956,6 +1972,18 @@ def benefit_type_for(saving: Decimal | None, avoidance: Decimal | None) -> str:
     return "kpi_only"
 
 
+async def _apply_default_facilitator(
+    session: AsyncSession, tenant_id: uuid.UUID, idea: Idea, charter: ProjectCharter
+) -> None:
+    """A Kaizen's OE Lead / Facilitator starts as the administrator's default for its site."""
+    if idea.idea_type != "kaizen" or charter.sponsor.strip() or charter.sponsor_user_id:
+        return
+    facilitator = await default_oe_lead(session, tenant_id, charter.site_id or idea.site_id)
+    if facilitator is not None:
+        charter.sponsor = facilitator.display_name
+        charter.sponsor_user_id = facilitator.id
+
+
 def prefilled_charter(idea: Idea, *, leader: User | None, kpi_hint: str) -> ProjectCharter:
     """A draft charter that reuses everything the approved idea already told us."""
     return ProjectCharter(
@@ -2058,6 +2086,9 @@ async def get_charter_workspace(
         visible = await visible_idea_ids(session, tenant_id, user_id, roles)
         if visible is not None and idea.id not in visible:
             raise IdeaNotFoundError
+        # Kaizen drafts from before the default was set pick it up the first time they open.
+        if idea.status != IdeaStatus.CHARTER_SUBMITTED:
+            await _apply_default_facilitator(session, tenant_id, idea, charter)
         return CharterWorkspaceRecord(
             project_id=project.id,
             project_reference=project.reference,

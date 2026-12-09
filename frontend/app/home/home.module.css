@@ -11,7 +11,7 @@
 /* Inspiration banner: welcome, two actions, and the bulb film */
 .hero { position: relative; display: grid; overflow: hidden; border-radius: var(--radius-overlay); background: var(--navy); color: oklch(97% .008 240); grid-template-columns: minmax(0, 1.25fr) minmax(16rem, 1fr); }
 .heroText { display: grid; align-content: center; gap: .45rem; padding: 1.1rem 1.4rem; }
-.tagline { margin: 0; background: linear-gradient(90deg, oklch(80% .13 295), oklch(80% .11 220), oklch(84% .12 85)); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: var(--tp-text-xs); font-weight: 700; letter-spacing: .04em; }
+.tagline { margin: 0; color: oklch(82% .09 230); font-size: var(--tp-text-xs); font-weight: 700; letter-spacing: .04em; }
 .hero h1 { margin: 0; font-size: clamp(1.6rem, 2.6vw, 2.15rem); line-height: 1.1; letter-spacing: -.035em; }
 .heroText > p:not(.tagline) { max-width: 52ch; margin: 0; color: oklch(86% .02 245); font-size: var(--tp-text-md); line-height: 1.5; }
 .heroActions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .4rem; }
@@ -20,11 +20,11 @@
 .primaryAction:hover { background: oklch(76% .11 242); }
 .secondaryAction { border: 1px solid oklch(97% .008 240 / .35); color: inherit; }
 .secondaryAction:hover { background: oklch(97% .008 240 / .1); }
-.heroMedia { position: relative; min-height: 13rem; }
+/* The film is 16:9; a 16:9 frame shows all of it, nothing cropped. */
+.heroMedia { position: relative; align-self: center; aspect-ratio: 16 / 9; margin: .75rem; overflow: hidden; border-radius: var(--radius-panel); }
 .heroFrame { position: absolute; inset: 0; }
 .heroFrame img, .heroFrame video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .heroFrame video { z-index: 1; }
-.heroFrame::after { position: absolute; z-index: 2; inset: 0; background: linear-gradient(90deg, var(--navy) 0%, transparent 35%); content: ""; }
 .stageStripe { position: absolute; z-index: 4; inset: auto 0 0 0; display: flex; height: 4px; }
 .stageStripe i { flex: 1; background: var(--stage); }
 .motion { position: absolute; z-index: 3; right: .6rem; bottom: .6rem; display: grid; width: 2rem; height: 2rem; cursor: pointer; border: 1px solid oklch(97% .008 240 / .35); border-radius: 50%; place-items: center; background: oklch(15% .03 254 / .55); color: oklch(97% .008 240); }
@@ -117,8 +117,7 @@
 @media (hover: hover) and (pointer: fine) { .ideaTable tbody tr:hover { background: var(--panel); } }
 @media (max-width: 48rem) {
   .hero { grid-template-columns: 1fr; }
-  .heroMedia { min-height: 9rem; order: -1; }
-  .heroFrame::after { background: linear-gradient(0deg, var(--navy) 0%, transparent 60%); }
+  .heroMedia { order: -1; margin: .75rem .75rem 0; }
   .heroText { padding: 1rem 1.1rem 1.25rem; }
   .ideaTable thead { display: none; }
   .ideaTable table, .ideaTable tbody, .ideaTable tr, .ideaTable td { display: block; }
@@ -132,4 +131,5 @@
 @media (prefers-reduced-motion: reduce) { .loadingMark { animation: none; } .heroFrame video { visibility: hidden; } }
 
 .dashboard { display: grid; gap: .6rem; }
-.dashboard .sectionHeader { margin: 0; }
+.dashboard .sectionHeader { margin: 0; }.dashboard .sectionHeader { flex-wrap: wrap; align-items: flex-end; }
+.sectionHeader h2 > span { margin-left: .5rem; color: var(--muted); font-size: var(--tp-text-xs); font-weight: 500; }

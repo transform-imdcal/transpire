@@ -155,6 +155,10 @@ class IdeaSummaryRecord(IdeaBankEntry):
     decision: Literal["approved", "rejected"] | None = None
     decided_at: datetime | None = None
     decided_by: str | None = None
+    # The approval stage that made the final decision, printed around the seal.
+    decided_stage: str | None = None
+    # "success" once the project closes as a success: the page shows a COMPLETED ribbon.
+    project_status: str | None = None
 
     site: str | None = None
     department: str | None = None
@@ -229,6 +233,9 @@ class IdeaSubmissionCatalog(BaseModel):
     process_areas: list[CatalogItem]
     capex_subtypes: list[CatalogItem] = []
     approval_contract: ApprovalContractPreview | None = None
+    # The person's own site and department, to start a new idea with.
+    default_site_id: uuid.UUID | None = None
+    default_department_id: uuid.UUID | None = None
 
 
 class ApprovalStageRecord(BaseModel):
