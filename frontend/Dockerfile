@@ -10,6 +10,10 @@ ARG NEXT_PUBLIC_API_URL=http://localhost:8000/api/v1
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ARG NEXT_PUBLIC_CSRF_COOKIE_NAME=transpire_csrf
 ENV NEXT_PUBLIC_CSRF_COOKIE_NAME=$NEXT_PUBLIC_CSRF_COOKIE_NAME
+# "s3": Learning Center videos come from the bucket through the API; anything else serves
+# them from public/media/learn (development).
+ARG NEXT_PUBLIC_LEARN_MEDIA_SOURCE=static
+ENV NEXT_PUBLIC_LEARN_MEDIA_SOURCE=$NEXT_PUBLIC_LEARN_MEDIA_SOURCE
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .

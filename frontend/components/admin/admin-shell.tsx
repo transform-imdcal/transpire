@@ -26,7 +26,7 @@ export function AppFrame({ session, active, children }: AppFrameProps) {
 
 type AdminShellProps = AppFrameProps & {
   /** Area label above the title. Administration pages show their breadcrumb instead. */
-  eyebrow?: string;
+  eyebrow?: ReactNode;
   title: string;
   description?: string;
   actions?: ReactNode;

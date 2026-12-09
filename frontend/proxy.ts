@@ -12,6 +12,7 @@ export const config = {
     "/charters/:path*",
     "/home/:path*",
     "/ideas/:path*",
+    "/learn/:path*",
     "/leaderboard/:path*",
     "/notifications/:path*",
     "/profile/:path*",

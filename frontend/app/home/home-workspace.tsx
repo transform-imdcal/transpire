@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CalendarClock, Check, ClipboardCheck, FileClock, Lightbulb, Pause, Play, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowRight, CalendarClock, Check, ClipboardCheck, FileClock, Lightbulb, Pause, Play, PlayCircle, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import Image from "next/image";
 import { TenantLink as Link } from "@/components/app/tenant-link";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
@@ -132,7 +132,7 @@ export function HomeWorkspace() {
               <td>{formatDate(idea.updated_at)}</td>
               <td>{next ? <Link className={styles.nextLink} data-primary={next.primary} href={next.href}>{next.label}<ArrowRight size={14} aria-hidden="true" /></Link> : <span className={styles.muted}>No action</span>}</td>
             </tr>;
-          })}</tbody></table></div> : <div className={styles.emptyState}><Lightbulb size={22} aria-hidden="true" />{readOnly ? <><h3>You have view-only access.</h3><p>Browse shared ideas and project progress. Ask a Workspace Admin if you need to submit ideas.</p><Link href="/ideas">Browse the Idea Bank</Link></> : <><h3>{editableIdeas.length ? "No ideas are in review yet." : "Your first improvement starts with what you notice."}</h3><p>{editableIdeas.length ? "Resume a draft above and submit it when the case is ready." : "Capture the problem, the change, and the outcome you believe is possible. It takes about ten minutes."}</p><Link href={editableIdeas.length ? `/ideas/new/v2?resume=${editableIdeas[0].id}` : "/ideas/new/v2"}>{editableIdeas.length ? "Resume your draft" : "Submit your first idea"}</Link></>}</div>}
+          })}</tbody></table></div> : <div className={styles.emptyState}><Lightbulb size={22} aria-hidden="true" />{readOnly ? <><h3>You have view-only access.</h3><p>Browse shared ideas and project progress. Ask a Workspace Admin if you need to submit ideas.</p><Link href="/ideas">Browse the Idea Bank</Link></> : <><h3>{editableIdeas.length ? "No ideas are in review yet." : "Your first improvement starts with what you notice."}</h3><p>{editableIdeas.length ? "Resume a draft above and submit it when the case is ready." : "Capture the problem, the change, and the outcome you believe is possible. It takes about ten minutes."}</p><Link href={editableIdeas.length ? `/ideas/new/v2?resume=${editableIdeas[0].id}` : "/ideas/new/v2"}>{editableIdeas.length ? "Resume your draft" : "Submit your first idea"}</Link>{editableIdeas.length ? null : <Link className={styles.emptyGuide} href="/learn/submit-an-idea?play=1"><PlayCircle size={15} aria-hidden="true" />New here? Watch how · 4 min</Link>}</>}</div>}
         </section>
 
       {dashboard ? <section className={styles.dashboard} aria-labelledby="dashboard-heading">

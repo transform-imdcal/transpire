@@ -106,6 +106,8 @@
 .emptyState h3 { margin: .6rem 0 .25rem; font-size: var(--tp-text-md); }
 .emptyState p { max-width: 48ch; margin: 0 auto; color: var(--muted); font-size: var(--tp-text-sm); line-height: 1.5; }
 .emptyState a { display: inline-flex; min-height: 2.5rem; align-items: center; margin-top: .75rem; border-radius: var(--radius-control); padding: .45rem .9rem; background: var(--blue); color: var(--on-accent); font-size: var(--tp-text-sm); font-weight: 700; text-decoration: none; }
+.emptyState a.emptyGuide { display: flex; width: fit-content; gap: .35rem; margin: .5rem auto 0; background: transparent; color: var(--blue-deep); }
+.emptyState a.emptyGuide:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 .loading { display: grid; min-height: 100svh; place-content: center; justify-items: center; gap: 1rem; background: var(--paper); color: var(--muted); font-size: var(--tp-text-sm); font-weight: 600; }
 .loadingMark { width: 2.1rem; height: 2.1rem; border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 50%; animation: rotate 800ms linear infinite; }

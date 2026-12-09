@@ -6,6 +6,7 @@ const TENANT_ROUTE_ROOTS = [
   "/forgot-password",
   "/home",
   "/ideas",
+  "/learn",
   "/leaderboard",
   "/notifications",
   "/profile",
