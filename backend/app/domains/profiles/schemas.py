@@ -1,3 +1,4 @@
+import uuid
 from datetime import date, datetime
 from typing import Literal
 
@@ -29,6 +30,16 @@ class TourSeenCommand(BaseModel):
 class ProfileUpdateCommand(BaseModel):
     display_name: str = Field(min_length=2, max_length=200)
     settings: ProfileSettings
+    # Left out by older clients: then the site and department stay as they are.
+    site_id: uuid.UUID | None = None
+    department_id: uuid.UUID | None = None
+
+
+class OrgOption(BaseModel):
+    id: uuid.UUID
+    name: str
+    site_ids: list[uuid.UUID] = Field(default_factory=list)
+    applies_to_all_sites: bool = False
 
 
 class ContributionDay(BaseModel):
@@ -47,6 +58,12 @@ class ProfileSummary(BaseModel):
     submitted_ideas: int
     has_photo: bool
     avatar_updated_at: datetime | None
+    site_id: uuid.UUID | None = None
+    department_id: uuid.UUID | None = None
+    # "hr" when the HR file set them, "self" when the person did; the next HR file wins.
+    org_source: str = ""
+    sites: list[OrgOption] = Field(default_factory=list)
+    departments: list[OrgOption] = Field(default_factory=list)
 
 
 class ProfilePhotoResult(BaseModel):

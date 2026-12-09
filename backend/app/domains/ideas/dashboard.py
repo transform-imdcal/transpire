@@ -86,8 +86,19 @@ class DashboardMonth(BaseModel):
     actual: Decimal
 
 
+class DashboardSite(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
 class Dashboard(BaseModel):
     financial_year: int
+    # What the filters can choose from, and what's chosen. month is YYYY-MM within the year.
+    financial_years: list[int] = []
+    sites: list[DashboardSite] = []
+    site_id: uuid.UUID | None = None
+    month: str | None = None
+    months: list[str] = []
     period_label: str
     shows_money: bool
     kpis: list[DashboardKpi]
@@ -113,11 +124,41 @@ def _previous_month(today: date) -> date:
     return date(today.year - 1, 12, 1) if today.month == 1 else date(today.year, today.month - 1, 1)
 
 
-async def get_dashboard(tenant_id: uuid.UUID, roles: list[str], session: AsyncSession) -> Dashboard:
+class DashboardFilterError(ValueError):
+    """A filter value that doesn't fit; the message is safe to show."""
+
+
+async def get_dashboard(
+    tenant_id: uuid.UUID,
+    roles: list[str],
+    session: AsyncSession,
+    *,
+    financial_year: int | None = None,
+    site_id: uuid.UUID | None = None,
+    month: str | None = None,
+) -> Dashboard:
     today = datetime.now(UTC).date()
-    year = financial_year_of(today)
+    year = financial_year or financial_year_of(today)
     start, end, label = _period(year, "all")
-    this_month, last_month = _month_key(today), _month_key(_previous_month(today))
+    fy_months = [
+        _month_key(date(year + (index + 3) // 12, (index + 3) % 12 + 1, 1)) for index in range(12)
+    ]
+    if month and month not in fy_months:
+        raise DashboardFilterError("Choose a month within the financial year.")
+    # Trends compare the chosen month (or this month, or the year's last month) with the one before.
+    reference = (
+        date(int(month[:4]), int(month[5:]), 1)
+        if month
+        else today
+        if _month_key(today) in fy_months
+        else date(year + 1, 3, 1)
+    )
+    this_month, last_month = _month_key(reference), _month_key(_previous_month(reference))
+    if month:
+        start = datetime(reference.year, reference.month, 1, tzinfo=UTC)
+        following = date(reference.year + reference.month // 12, reference.month % 12 + 1, 1)
+        end = datetime(following.year, following.month, 1, tzinfo=UTC)
+        label = f"{reference:%b %Y}"
     category = aliased(ConfigurationItem)
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
@@ -136,13 +177,14 @@ async def get_dashboard(tenant_id: uuid.UUID, roles: list[str], session: AsyncSe
                     Idea.status.in_(COUNTED_STATUSES),
                     Idea.submitted_at >= start,
                     Idea.submitted_at < end,
+                    *([Idea.site_id == site_id] if site_id else []),
                 )
             )
         ).all()
         project_ids = [row[2] for row in rows if row[2] is not None]
         months_by_project: dict[uuid.UUID, list[ProjectBenefitMonth]] = {}
         if project_ids:
-            for month in (
+            for benefit in (
                 await session.scalars(
                     select(ProjectBenefitMonth).where(
                         ProjectBenefitMonth.tenant_id == tenant_id,
@@ -150,18 +192,37 @@ async def get_dashboard(tenant_id: uuid.UUID, roles: list[str], session: AsyncSe
                     )
                 )
             ).all():
-                months_by_project.setdefault(month.project_id, []).append(month)
+                months_by_project.setdefault(benefit.project_id, []).append(benefit)
 
         members = await session.scalar(
             select(func.count(Membership.id)).where(
                 Membership.tenant_id == tenant_id,
                 Membership.status == MembershipStatus.ACTIVE,
                 contributing_membership(Membership.id, tenant_id),
+                *([Membership.site_id == site_id] if site_id else []),
             )
         )
         pending = await session.scalar(
             select(func.count(Idea.id)).where(
-                Idea.tenant_id == tenant_id, Idea.status == IdeaStatus.SUBMITTED
+                Idea.tenant_id == tenant_id,
+                Idea.status == IdeaStatus.SUBMITTED,
+                *([Idea.site_id == site_id] if site_id else []),
+            )
+        )
+        site_rows = (
+            await session.execute(
+                select(ConfigurationItem.id, ConfigurationItem.name)
+                .where(
+                    ConfigurationItem.tenant_id == tenant_id,
+                    ConfigurationItem.kind == "site",
+                    ConfigurationItem.is_active.is_(True),
+                )
+                .order_by(ConfigurationItem.sort_order, ConfigurationItem.name)
+            )
+        ).all()
+        first = await session.scalar(
+            select(func.min(Idea.submitted_at)).where(
+                Idea.tenant_id == tenant_id, Idea.submitted_at.is_not(None)
             )
         )
 
@@ -195,19 +256,18 @@ async def get_dashboard(tenant_id: uuid.UUID, roles: list[str], session: AsyncSe
         months = months_by_project.get(project_id, []) if project_id else []
         _, validated, _ = benefit_totals(months)
         value += Decimal(validated) if validated > 0 else annual_target_lakhs(idea)
-        for month in months:
-            month_key = _month_key(month.month)
-            plan_by_month[month_key] = plan_by_month.get(month_key, Decimal(0)) + month.plan
+        for benefit in months:
+            month_key = _month_key(benefit.month)
+            plan_by_month[month_key] = plan_by_month.get(month_key, Decimal(0)) + benefit.plan
             actual_by_month[month_key] = actual_by_month.get(month_key, Decimal(0)) + (
-                month.actual or Decimal(0)
+                benefit.actual or Decimal(0)
             )
-            if month.finance_status == "validated":
-                validated_by_month[month_key] += month.actual or Decimal(0)
+            if benefit.finance_status == "validated":
+                validated_by_month[month_key] += benefit.actual or Decimal(0)
 
     submitted = len(rows)
-    fy_months = [
-        _month_key(date(year + (index + 3) // 12, (index + 3) % 12 + 1, 1)) for index in range(12)
-    ]
+    current_year = financial_year_of(today)
+    first_year = financial_year_of(first.date()) if first else current_year
     top = categories.most_common(TOP_CATEGORIES)
     other = submitted - sum(count for _, count in top)
     two = Decimal("0.01")
@@ -243,6 +303,11 @@ async def get_dashboard(tenant_id: uuid.UUID, roles: list[str], session: AsyncSe
         )
     return Dashboard(
         financial_year=year,
+        financial_years=list(range(current_year, min(first_year, year) - 1, -1)),
+        sites=[DashboardSite(id=row[0], name=row[1]) for row in site_rows],
+        site_id=site_id,
+        month=month,
+        months=fy_months,
         period_label=label,
         shows_money=shows_money,
         kpis=kpis,

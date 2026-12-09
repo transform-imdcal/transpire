@@ -92,8 +92,12 @@ class TenantMemberSummary(BaseModel):
     # HR directory details when the account is linked to an employee in the HR file.
     employee_id: str | None = None
     department: str | None = None
+    department_edited: bool = False
+    hr_department: str | None = None
     sub_department: str | None = None
     location: str | None = None
+    # The HR source (company) the person comes from, e.g. the parent or a subsidiary.
+    organisation: str | None = None
     manager_name: str | None = None
     hod_name: str | None = None
     hr_status: str | None = None

@@ -8,6 +8,7 @@ from app.domains.identity.dependencies import (
     TenantDependency,
 )
 from app.domains.profiles.controllers import (
+    InvalidProfileError,
     InvalidProfilePhotoError,
     mark_tour_seen,
     read_member_photo,
@@ -48,14 +49,17 @@ async def patch_profile(
     tenant: TenantDependency,
     session: SessionDependency,
 ) -> ProfileSummary:
-    return await update_profile(
-        tenant.tenant_id,
-        identity.tenant.name,
-        identity.user.id,
-        identity.roles,
-        command,
-        session,
-    )
+    try:
+        return await update_profile(
+            tenant.tenant_id,
+            identity.tenant.name,
+            identity.user.id,
+            identity.roles,
+            command,
+            session,
+        )
+    except InvalidProfileError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 @router.get("/photo", response_class=Response)

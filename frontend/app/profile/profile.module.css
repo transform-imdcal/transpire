@@ -60,3 +60,9 @@
 @media (max-width: 64rem) { .layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 40rem) { .preferences, .facts { grid-template-columns: minmax(0, 1fr); } .profileHeader { align-items: flex-start; flex-direction: column; } .actions button { flex: 1 1 10rem; } }
 @media (prefers-reduced-motion: reduce) { .preference > i b { transition: none; } }
+.actions { align-items: center; }
+.saveState { display: inline-flex; align-items: center; gap: .35rem; color: var(--muted); font-size: var(--tp-text-sm); }
+.saveState[data-state="saved"] { color: var(--tp-success); }
+.saveState[data-state="error"] { color: var(--tp-danger); font-weight: 650; }
+.fieldError { color: var(--tp-danger); font-size: var(--tp-text-xs); font-weight: 600; }
+.orgNote { grid-column: 1 / -1; color: var(--muted); font-size: var(--tp-text-xs); line-height: 1.45; }

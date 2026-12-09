@@ -15,6 +15,7 @@ import { LifecycleNav, lifecycleStage } from "@/components/ui/lifecycle-nav";
 import { IdeaAttachments } from "@/components/ideas/idea-attachments";
 import { IdeaCase } from "@/components/ideas/idea-case";
 import { DecisionStamp, type Decision } from "@/components/ui/decision-stamp";
+import { CompletionRibbon } from "@/components/ui/completion-ribbon";
 import { ApprovalSection, NextStepBanner, useIdeaManagement } from "../idea-management";
 import styles from "./summary.module.css";
 
@@ -32,7 +33,7 @@ export type IdeaSummaryRecord = {
   team: string[]; people?: Array<{ user_id: string | null; name: string; role: "owner" | "member"; photo_version: number | null }>; join_state: JoinState; join_requests: JoinRequest[];
   shows_operational: boolean; shows_narrative: boolean; shows_contributor: boolean; shows_financials: boolean;
   /** Review outcome; only sent to the idea's owner, approvers and Workspace Admins. */
-  decision?: Decision | null; decided_at?: string | null; decided_by?: string | null;
+  decision?: Decision | null; decided_at?: string | null; decided_by?: string | null; decided_stage?: string | null; project_status?: string | null;
 };
 
 export const impactLabels: Record<string, string> = { safety: "Safety", quality: "Quality", delivery: "Delivery / OTIF", cost: "Cost", productivity: "Productivity / People" };
@@ -96,10 +97,12 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
     // The Idea Bank is open to everyone: they see the idea, not where it is in review.
     actions={idea.can_manage && idea.status ? <IdeaStatusPill status={idea.status} /> : undefined}
   >
+    <div className={styles.sections}>
     {idea.can_manage ? <LifecycleNav ideaId={idea.id} reference={idea.reference} projectId={idea.project_id ?? null} stage={lifecycleStage(idea.status ?? "")} current="idea" rejected={idea.status === "rejected"} /> : null}
     {idea.can_manage ? <NextStepBanner management={management} /> : null}
 
-    {idea.decision ? <div className={styles.stampSlot}><DecisionStamp decision={idea.decision} decidedAt={idea.decided_at} decidedBy={idea.decided_by} /></div> : null}
+    {idea.project_status === "success" ? <CompletionRibbon /> : null}
+    {idea.decision ? <div className={styles.stampSlot} data-below-ribbon={idea.project_status === "success" || undefined}><DecisionStamp decision={idea.decision} decidedAt={idea.decided_at} decidedBy={idea.decided_by} stage={idea.decided_stage} organisation={session.tenant.name} /></div> : null}
     <p className={styles.byline}>
       {idea.shows_contributor ? <span className={styles.person}><span aria-hidden="true">{initials(idea.contributor)}</span>{idea.contributor ?? "Unknown contributor"}</span> : <span className={styles.person}><span aria-hidden="true"><EyeOff size={13} /></span>Contributor hidden</span>}
       {idea.submitted_at ? <span>Submitted {formatDate(idea.submitted_at)}</span> : null}
@@ -126,7 +129,7 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
       {idea.join_requests.length ? <JoinRequests ideaId={idea.id} requests={idea.join_requests} onChanged={load} /> : null}
     </section>
 
-    <IdeaEndorsements ideaId={idea.id} viewerId={session.user.id} />
+    <section className={styles.facts} aria-labelledby="summary-endorsements"><h2 id="summary-endorsements">Endorsements</h2><IdeaEndorsements ideaId={idea.id} viewerId={session.user.id} bare /></section>
 
     <section className={styles.facts} aria-labelledby="summary-details">
       <h2 id="summary-details">Details</h2>
@@ -144,6 +147,7 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
     {idea.can_manage ? <ApprovalSection management={management} /> : null}
 
     {anyHidden ? <p className={styles.policyNote}><Shield size={16} aria-hidden="true" />Your workspace shares a limited view of ideas in the Idea Bank. The idea&apos;s owner, its approvers, and Workspace Admins can see everything.</p> : null}
+    </div>
   </AdminShell>;
 }
 

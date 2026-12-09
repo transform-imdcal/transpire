@@ -252,11 +252,11 @@ async def test_sftp_fetch_pins_host_key_and_reminders_escalate(tmp_path: Path) -
             )
             async with session_factory() as db, db.begin():
                 await apply_tenant_to_transaction(db, tenant_id)
-                from app.domains.directory.models import DirectorySftpSource
+                from app.domains.directory.models import DirectorySource
 
                 await db.execute(
-                    update(DirectorySftpSource)
-                    .where(DirectorySftpSource.tenant_id == tenant_id)
+                    update(DirectorySource)
+                    .where(DirectorySource.tenant_id == tenant_id)
                     .values(port=moved_port)
                 )
             impostor = (await owner.post(f"{sftp}/fetch", headers=owner_h)).json()
@@ -266,6 +266,11 @@ async def test_sftp_fetch_pins_host_key_and_reminders_escalate(tmp_path: Path) -
             # Reminders: Umang's idea waits on Ravi (his reporting manager), whose RM is Hema.
             umang_h = await _join(umang, tenant_id, prefix, f"umang-{suffix}@example.com")
             await _join(ravi, tenant_id, prefix, f"ravi-{suffix}@example.com")
+            owner_membership = next(
+                m["id"]
+                for m in (await owner.get(f"{prefix}/admin/members")).json()
+                if m["email"] == owner_email
+            )
             workflow = (
                 await owner.get(f"{prefix}/admin/configuration/workflows/contracts")
             ).json()[0]
@@ -279,21 +284,30 @@ async def test_sftp_fetch_pins_host_key_and_reminders_escalate(tmp_path: Path) -
                             "source": "dynamic",
                             "relationship": "reporting_manager",
                             "sla_hours": 24,
-                        }
+                        },
+                        # A workflow needs at least one fixed approver.
+                        {
+                            "key": "final",
+                            "name": "Final check",
+                            "source": "person",
+                            "assignee_membership_id": owner_membership,
+                        },
                     ]
                 },
                 headers=owner_h,
             )
-            await owner.post(
+            assert draft.status_code == 201, draft.text
+            published = await owner.post(
                 f"{prefix}/admin/configuration/workflows/{workflow['id']}/versions/{draft.json()['id']}/publish",
                 headers=owner_h,
             )
+            assert published.status_code == 204, published.text
             # Accounts created after the first sync link on the next HR file.
             async with session_factory() as db, db.begin():
                 await apply_tenant_to_transaction(db, tenant_id)
                 await db.execute(
-                    update(DirectorySftpSource)
-                    .where(DirectorySftpSource.tenant_id == tenant_id)
+                    update(DirectorySource)
+                    .where(DirectorySource.tenant_id == tenant_id)
                     .values(port=port)
                 )
             server.close()

@@ -84,6 +84,10 @@ class WorkflowStageCreate(BaseModel):
     def complete_for_source(self) -> "WorkflowStageCreate":
         if self.source == "dynamic" and self.relationship is None:
             raise ValueError(f"{self.name}: choose Reporting manager or Head of department.")
+        if self.source == "dynamic":
+            # Reporting manager and HoD steps are always skipped when nobody is found.
+            self.on_unresolved = "skip"
+            self.fallback_group_id = None
         if self.source == "group" and self.group_id is None:
             raise ValueError(f"{self.name}: choose an approver group.")
         if self.source == "person" and self.assignee_membership_id is None:

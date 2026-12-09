@@ -130,11 +130,6 @@ async def test_hods_are_consulted_comments_gate_decisions_and_roles_are_announce
         client() as kavya,
     ):
         owner_h = await _join(owner, tenant_id, prefix, owner_email)
-        await owner.put(
-            f"{prefix}/admin/directory/settings",
-            json={"invite_new_employees": True},
-            headers=owner_h,
-        )
         applied = await owner.post(
             f"{prefix}/admin/directory/upload",
             params={"file_name": "hr.csv", "mode": "apply"},

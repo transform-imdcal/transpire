@@ -42,3 +42,8 @@
 .groupToggle strong { font-size: var(--tp-text-md); font-weight: 780; }
 .groupToggle small { color: var(--muted); font-size: var(--tp-text-xs); }
 @media (prefers-reduced-motion: reduce) { .groupToggle svg { transition: none; } }
+.tag[data-tone="edited"] { background: var(--tp-warning-soft); color: var(--tp-warning); }
+.department { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+.editDepartment { display: inline-flex; width: 1.8rem; height: 1.8rem; cursor: pointer; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: .25rem; background: transparent; color: var(--muted); }
+.editDepartment:hover { border-color: var(--line); color: var(--blue-deep); }
+.editDepartment:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }

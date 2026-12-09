@@ -1,6 +1,6 @@
 "use client";
 
-import { Ban, BellRing, ShieldCheck, CheckCircle2, ChevronRight, CircleDot, Clock, Hourglass, Lock, Mail, MailCheck, MailPlus, MailX, RefreshCw, UserCheck, UserX, Users, type LucideIcon } from "lucide-react";
+import { Ban, BellRing, Pencil, ShieldCheck, CheckCircle2, ChevronRight, CircleDot, Clock, Hourglass, Lock, Mail, MailCheck, MailPlus, MailX, RefreshCw, UserCheck, UserX, Users, type LucideIcon } from "lucide-react";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
@@ -10,6 +10,8 @@ import { SearchField } from "@/components/ui/search-field";
 import { SelectField } from "@/components/ui/select-field";
 import { StatusPill } from "@/components/ui/workspace";
 import { SidePanel } from "@/components/admin/side-panel";
+import { DepartmentEditor, type DepartmentTarget } from "@/components/admin/department-editor";
+import { OrganisationTag, useOrganisationColours } from "@/components/admin/organisation-tag";
 import register from "@/components/admin/admin-register.module.css";
 import { apiRequest } from "@/lib/api";
 import { useAdminSession } from "@/lib/use-admin-session";
@@ -28,6 +30,9 @@ type Member = {
   provisioned_by: string;
   employee_id: string | null;
   department: string | null;
+  department_edited: boolean;
+  hr_department: string | null;
+  organisation: string | null;
   sub_department: string | null;
   location: string | null;
   manager_name: string | null;
@@ -43,6 +48,9 @@ type HrEmployee = {
   email: string | null;
   location: string;
   department: string;
+  department_edited: boolean;
+  hr_department: string;
+  organisation: string;
   sub_department: string;
   manager_name: string | null;
   hod_name: string | null;
@@ -65,7 +73,10 @@ type Row = {
   state: string;
   source: "hr" | "manual";
   employeeId: string | null;
+  organisation: string;
   department: string;
+  departmentEdited: boolean;
+  hrDepartment: string;
   subDepartment: string;
   location: string;
   managerName: string | null;
@@ -170,6 +181,9 @@ export function PeopleConsole() {
   const [sourceFilter, setSourceFilter] = useState("all");
   const [departmentFilter, setDepartmentFilter] = useState("all");
   const [locationFilter, setLocationFilter] = useState("all");
+  const [organisationFilter, setOrganisationFilter] = useState("all");
+  const organisationColours = useOrganisationColours();
+  const [departmentTarget, setDepartmentTarget] = useState<DepartmentTarget | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [verifyTargets, setVerifyTargets] = useState<HrEmployee[] | null>(null);
   const [verifyRole, setVerifyRole] = useState("idea_submitter");
@@ -424,7 +438,10 @@ export function PeopleConsole() {
       state: stateOf(member),
       source: member.provisioned_by === "hr_directory" || member.employee_id ? "hr" : "manual",
       employeeId: member.employee_id,
+      organisation: member.organisation ?? "",
       department: member.department ?? "",
+      departmentEdited: member.department_edited,
+      hrDepartment: member.hr_department ?? "",
       subDepartment: member.sub_department ?? "",
       location: member.location ?? "",
       managerName: member.manager_name,
@@ -439,7 +456,10 @@ export function PeopleConsole() {
       state: employee.access_review === "excluded" ? "not_invited" : "awaiting",
       source: "hr",
       employeeId: employee.employee_id,
+      organisation: employee.organisation,
       department: employee.department,
+      departmentEdited: employee.department_edited,
+      hrDepartment: employee.hr_department,
       subDepartment: employee.sub_department,
       location: employee.location,
       managerName: employee.manager_name,
@@ -450,11 +470,13 @@ export function PeopleConsole() {
   const uniqueSorted = (values: string[]) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const departments = uniqueSorted(rows.map((row) => row.department));
   const locations = uniqueSorted(rows.map((row) => row.location));
+  const organisations = uniqueSorted(rows.map((row) => row.organisation));
   // Status counts honour the other filters, so each tab says what clicking it would show.
   const matchesOtherFilters = (row: Row) => (sourceFilter === "all" || row.source === sourceFilter)
     && (departmentFilter === "all" || row.department === departmentFilter)
     && (locationFilter === "all" || row.location === locationFilter)
-    && (!normalizedSearch || [row.name, row.email, row.employeeId ?? "", row.department, row.subDepartment, row.location, row.managerName ?? "", row.hodName ?? "", accountStates[row.state]?.label ?? row.state, ...(row.member ? roleNames(row.member.roles).split(",") : [])].some((value) => value.toLocaleLowerCase().includes(normalizedSearch)));
+    && (organisationFilter === "all" || row.organisation === organisationFilter)
+    && (!normalizedSearch || [row.name, row.email, row.employeeId ?? "", row.organisation, row.department, row.subDepartment, row.location, row.managerName ?? "", row.hodName ?? "", accountStates[row.state]?.label ?? row.state, ...(row.member ? roleNames(row.member.roles).split(",") : [])].some((value) => value.toLocaleLowerCase().includes(normalizedSearch)));
   const filterCounts: Record<DirectoryFilter, number> = { all: 0, awaiting: 0, invited: 0, active: 0, inactive: 0, not_invited: 0 };
   rows.filter(matchesOtherFilters).forEach((row) => { filterCounts.all += 1; filterCounts[filterOf(row.state)] += 1; });
   const visibleRows = rows.filter((row) => matchesOtherFilters(row) && (filter === "all" || filterOf(row.state) === filter))
@@ -474,7 +496,7 @@ export function PeopleConsole() {
   });
   const awaitingTotal = unverified.filter((employee) => employee.access_review === "pending").length;
   const awaitingApprovers = unverified.filter((employee) => employee.access_review === "pending" && employee.is_approver).length;
-  const filtersActive = sourceFilter !== "all" || departmentFilter !== "all" || locationFilter !== "all" || filter !== "all" || Boolean(normalizedSearch);
+  const filtersActive = sourceFilter !== "all" || departmentFilter !== "all" || locationFilter !== "all" || organisationFilter !== "all" || filter !== "all" || Boolean(normalizedSearch);
   const inviteRoles = grantableRoles.filter((role) => INVITE_ROLES.has(role.key));
   const openVerify = (targets: HrEmployee[], group: string | null = null) => { setVerifyRole("idea_submitter"); setVerifyGroup(group); setVerifyTargets(targets); };
   const NO_DEPARTMENT = "No department";
@@ -508,9 +530,9 @@ export function PeopleConsole() {
                   return <tr key={row.key} data-inactive={row.state === "inactive" || row.state === "not_invited"}>
                     <td className={local.check}>{employee ? <input type="checkbox" aria-label={`Select ${row.name}`} checked={selected.has(employee.employee_id)} onChange={() => toggle(employee.employee_id)} /> : null}</td>
                     <td><div className={styles.person}><span className={styles.avatar} aria-hidden="true">{initials(row.name, row.email || "?")}</span><span><strong>{row.name}</strong><small>{row.email || "No email in the HR file"}</small>
-                      <span className={local.tags}>{row.employeeId ? <span className={local.tag}>ID {row.employeeId}</span> : null}<span className={local.tag}>{row.source === "hr" ? "HR directory" : "Added manually"}</span>{row.isApprover ? <span className={local.tag} data-tone="approver">Approver</span> : null}{member?.hr_status === "missing" ? <span className={local.tag}>Missing from last HR file</span> : member?.hr_status === "left" ? <span className={local.tag}>Left per HR</span> : null}</span>
+                      <span className={local.tags}>{row.employeeId ? <span className={local.tag}>ID {row.employeeId}</span> : null}{row.source === "hr" && row.organisation ? <OrganisationTag name={row.organisation} colour={organisationColours.get(row.organisation)} /> : <span className={local.tag}>{row.source === "hr" ? "HR directory" : "Added manually"}</span>}{row.isApprover ? <span className={local.tag} data-tone="approver">Approver</span> : null}{member?.hr_status === "missing" ? <span className={local.tag}>Missing from last HR file</span> : member?.hr_status === "left" ? <span className={local.tag}>Left per HR</span> : null}</span>
                     </span></div></td>
-                    <td>{row.department || "—"}{row.subDepartment || row.location ? <small className={local.sub}>{[row.subDepartment, row.location].filter(Boolean).join(" · ")}</small> : null}</td>
+                    <td><span className={local.department}>{row.department || "—"}{row.departmentEdited ? <span className={local.tag} data-tone="edited" title={`HR: ${row.hrDepartment || "none"}`}>Edited</span> : null}{row.employeeId ? <button type="button" className={local.editDepartment} aria-label={`Change ${row.name}'s department`} onClick={() => setDepartmentTarget({ employeeId: row.employeeId as string, name: row.name, department: row.department, hrDepartment: row.hrDepartment, edited: row.departmentEdited, organisation: row.organisation || undefined })}><Pencil aria-hidden="true" size={13} /></button> : null}</span>{row.subDepartment || row.location ? <small className={local.sub}>{[row.subDepartment, row.location].filter(Boolean).join(" · ")}</small> : null}</td>
                     <td>{row.managerName || row.hodName ? <div className={local.reports}>{row.managerName ? <span>RM <b>{row.managerName}</b></span> : null}{row.hodName ? <span>HoD <b>{row.hodName}</b></span> : null}</div> : "—"}</td>
                     <td>{member ? <><span className={styles.access}>{roleNames(member.roles)}</span>{lastSignedIn(member)}</> : <small className={styles.muted}>No account yet</small>}</td>
                     <td><AccountStatus state={row.state} invitation={Boolean(invitation)} /></td>
@@ -543,7 +565,7 @@ export function PeopleConsole() {
         <div className={register.toolbar}>
           <div className={local.statusRow}>
             <SearchField id="people-search" label="Search people" value={searchQuery} onChange={setSearchQuery} placeholder="Name, email, employee ID, department, manager" resultCount={visibleRows.length} />
-            {filtersActive ? <button type="button" className={local.clearFilters} onClick={() => { setFilter("all"); setSourceFilter("all"); setDepartmentFilter("all"); setLocationFilter("all"); setSearchQuery(""); }}>Clear filters</button> : null}
+            {filtersActive ? <button type="button" className={local.clearFilters} onClick={() => { setFilter("all"); setSourceFilter("all"); setDepartmentFilter("all"); setLocationFilter("all"); setOrganisationFilter("all"); setSearchQuery(""); }}>Clear filters</button> : null}
           </div>
           <div className={local.viewRow}>
           <div className={register.segmented} role="group" aria-label="Filter by status">
@@ -559,6 +581,7 @@ export function PeopleConsole() {
           </div>
           <div className={local.filters}>
             <SelectField id="people-source" name="source" label="Source" value={sourceFilter} onChange={setSourceFilter} options={[{ value: "all", label: "All sources" }, { value: "hr", label: "HR directory" }, { value: "manual", label: "Added manually" }]} />
+            {organisations.length > 1 ? <SelectField id="people-organisation" name="organisation" label="Organisation" value={organisationFilter} onChange={setOrganisationFilter} options={[{ value: "all", label: "All organisations" }, ...organisations.map((value) => ({ value, label: value }))]} /> : null}
             <SelectField id="people-department" name="department" label="Department" value={departmentFilter} onChange={setDepartmentFilter} options={[{ value: "all", label: "All departments" }, ...departments.map((value) => ({ value, label: value }))]} disabled={!departments.length} />
             <SelectField id="people-location" name="location" label="Location" value={locationFilter} onChange={setLocationFilter} options={[{ value: "all", label: "All locations" }, ...locations.map((value) => ({ value, label: value }))]} disabled={!locations.length} />
           </div>
@@ -622,6 +645,7 @@ export function PeopleConsole() {
             <button className={styles.primary} type="button" onClick={() => void verify()} disabled={Boolean(busyAction) || inviteRoles.length === 0}><MailCheck aria-hidden="true" size={16} /> {busyAction === "verify" ? "Sending" : `Send ${verifyTargets.filter((item) => item.email).length} invitation${verifyTargets.filter((item) => item.email).length === 1 ? "" : "s"}`}</button>
           </div> : null}
       </SidePanel>
+      <DepartmentEditor target={departmentTarget} onClose={() => setDepartmentTarget(null)} onSaved={(text) => { setMessage(text); void loadDirectory(); }} />
       <ConfirmDialog open={Boolean(confirmation)} title={confirmation?.title ?? "Confirm action"} description={confirmation?.description ?? ""} confirmLabel={confirmation?.confirmLabel ?? "Confirm"} busyLabel={confirmation?.busyLabel} busy={confirming} onClose={() => setConfirmation(null)} onConfirm={confirmAction} />
     </AdminShell>
   );

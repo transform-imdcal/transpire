@@ -89,11 +89,11 @@ export function StepInspector({ stage, index, count, groups, readOnly, onChange,
         <input id="step-sla" type="number" min={1} max={8760} value={stage.sla_hours} onChange={(event) => set({ sla_hours: Number(event.target.value) })} />
       </div>
 
-      <div className={styles.setting}>
+      {stage.source === "dynamic" ? <p className={styles.hint}>Skipped when the submitter has no {stage.relationship === "hod" ? "head of department" : "reporting manager"} in the HR sources, or is that person.</p> : <div className={styles.setting}>
         <SelectField id="step-unresolved" name="on_unresolved" label="If no approver is found" value={stage.on_unresolved} onChange={(value) => set({ on_unresolved: value as UnresolvedRule })} options={(Object.keys(unresolvedLabels) as UnresolvedRule[]).map((key) => ({ value: key, label: unresolvedLabels[key], description: key === "skip" ? "Go straight to the next step" : key === "fallback_group" ? "Any one person in that group decides" : "The first available Workspace Admin" }))} />
         {stage.on_unresolved === "fallback_group" ? <SelectField id="step-fallback" name="fallback_group_id" label="Fallback group" value={stage.fallback_group_id ?? ""} options={groupOptions} onChange={(value) => set({ fallback_group_id: value || null })} /> : null}
         <p className={styles.hint}>For example: the submitter is the head of department, someone left, or the group is empty. Submitters never approve their own ideas.</p>
-      </div>
+      </div>}
 
       <div className={styles.setting}>
         <SelectField id="step-notify" name="notify_kind" label="Also notify for comments" value={stage.notify_kind} onChange={(value) => set({ notify_kind: value as NotifyKind, notify_group_id: value === "group" ? stage.notify_group_id : null })} options={(Object.keys(notifyLabels) as NotifyKind[]).map((key) => ({ value: key, label: notifyLabels[key].title, description: notifyLabels[key].detail }))} />

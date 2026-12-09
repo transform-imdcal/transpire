@@ -1,8 +1,11 @@
-"""Read the HR employee report (xlsx or csv) into normalised, hashed rows.
+"""Read an HR employee report (xlsx or csv) into normalised, hashed rows.
 
-The report's headers are matched by normalised name (spaces collapsed, case ignored), never
-by position: the source system pads some headers with double spaces. IDs are read as text so
-leading zeros survive and numeric cells such as ``350395.0`` become ``350395``.
+Headers are matched by normalised name (spaces collapsed, case ignored), never by position:
+the source system pads some headers with double spaces. Each source can pin a column mapping
+(canonical field -> header); without one the usual header names are recognised.
+
+IDs are read as text so leading zeros survive, numeric cells such as ``350395.0`` become
+``350395``, and letters are upper-cased so ``du1019`` and ``DU1019`` are the same employee.
 """
 
 import csv
@@ -33,8 +36,25 @@ HEADER_ALIASES: dict[str, tuple[str, ...]] = {
     ),
     "manager_employee_id": ("manager user sys id", "manager user id", "manager id"),
     "hod_employee_id": ("hod job relationships user id", "hod user id", "hod id"),
+    "manager_name": ("manager", "manager name", "reporting manager name"),
+    "hod_name": ("hod job relationships name", "hod name"),
 }
-REQUIRED_FIELDS = ("employee_id", "first_name", "email", "manager_employee_id", "hod_employee_id")
+FIELD_LABELS: dict[str, str] = {
+    "employee_id": "Employee ID",
+    "email": "Email",
+    "first_name": "First name",
+    "middle_name": "Middle name",
+    "last_name": "Last name",
+    "location": "Location",
+    "department": "Department",
+    "sub_department": "Sub-department",
+    "manager_employee_id": "Reporting manager ID",
+    "manager_name": "Reporting manager name",
+    "hod_employee_id": "HoD ID",
+    "hod_name": "HoD name",
+}
+REQUIRED_FIELDS = ("employee_id", "email")
+ID_FIELDS = ("employee_id", "manager_employee_id", "hod_employee_id")
 HASHED_FIELDS = (
     "first_name",
     "middle_name",
@@ -45,11 +65,17 @@ HASHED_FIELDS = (
     "sub_department",
     "manager_employee_id",
     "hod_employee_id",
+    "manager_name",
+    "hod_name",
 )
 
 
 class ReportFormatError(ValueError):
     """The file cannot be read as an HR report at all."""
+
+
+class ColumnsChangedError(ReportFormatError):
+    """The file's headers no longer match the source's saved column mapping."""
 
 
 @dataclass
@@ -65,13 +91,18 @@ class EmployeeRow:
     sub_department: str = ""
     manager_employee_id: str | None = None
     hod_employee_id: str | None = None
+    manager_name: str = ""
+    hod_name: str = ""
     row_hash: str = ""
 
     @property
+    def own_name(self) -> str:
+        """The name in the row itself; empty when the file carries no name for them."""
+        return " ".join(part for part in (self.first_name, self.last_name) if part)
+
+    @property
     def display_name(self) -> str:
-        return " ".join(part for part in (self.first_name, self.last_name) if part) or (
-            self.employee_id
-        )
+        return self.own_name or self.employee_id
 
     def fingerprint(self) -> str:
         payload = {name: getattr(self, name) for name in HASHED_FIELDS}
@@ -90,6 +121,10 @@ class RowIssue:
 class ParsedReport:
     rows: list[EmployeeRow] = field(default_factory=list)
     issues: list[RowIssue] = field(default_factory=list)
+    # Normalised headers of the file, the fingerprint of them, and the mapping used.
+    headers: list[str] = field(default_factory=list)
+    fingerprint: str = ""
+    mapping: dict[str, str] = field(default_factory=dict)
 
     def issue_dicts(self) -> list[dict[str, object]]:
         return [asdict(issue) for issue in self.issues]
@@ -111,7 +146,49 @@ def clean_id(value: object) -> str | None:
     text = clean_text(value)
     if re.fullmatch(r"\d+\.0+", text):
         text = text.split(".", 1)[0]
-    return text or None
+    return text.upper() or None
+
+
+def header_fingerprint(headers: list[str]) -> str:
+    """Stable hash of a file's headers, whatever their order."""
+    names = sorted(name for name in headers if name)
+    return hashlib.sha256(json.dumps(names).encode()).hexdigest()
+
+
+def suggest_mapping(headers: list[str]) -> dict[str, str]:
+    """Canonical field -> normalised header, using the usual header names."""
+    mapping: dict[str, str] = {}
+    for field_name, aliases in HEADER_ALIASES.items():
+        for alias in aliases:
+            if alias in headers:
+                mapping[field_name] = alias
+                break
+    return mapping
+
+
+def validate_mapping(mapping: dict[str, str], headers: list[str]) -> dict[str, str]:
+    """Clean an administrator's mapping against a sample file's headers."""
+    cleaned: dict[str, str] = {}
+    used: dict[str, str] = {}
+    for field_name, header in mapping.items():
+        if field_name not in HEADER_ALIASES:
+            raise ValueError(f"Unknown field {field_name}.")
+        name = normalise_header(header)
+        if not name:
+            continue
+        if name not in headers:
+            raise ValueError(f"The column '{header}' is not in the sample file.")
+        if name in used:
+            raise ValueError(
+                f"'{header}' is mapped to both {FIELD_LABELS[used[name]]} and "
+                f"{FIELD_LABELS[field_name]}."
+            )
+        used[name] = field_name
+        cleaned[field_name] = name
+    missing = [FIELD_LABELS[name] for name in REQUIRED_FIELDS if name not in cleaned]
+    if missing:
+        raise ValueError(f"Map these columns: {', '.join(missing)}.")
+    return cleaned
 
 
 def _rows_from_xlsx(content: bytes) -> list[list[object]]:
@@ -144,7 +221,7 @@ def _rows_from_csv(content: bytes) -> list[list[object]]:
     return rows
 
 
-def parse_report(content: bytes, file_name: str) -> ParsedReport:
+def _read_rows(content: bytes, file_name: str) -> list[list[object]]:
     if not content:
         raise ReportFormatError("The file is empty.")
     if len(content) > MAX_FILE_BYTES:
@@ -160,30 +237,60 @@ def parse_report(content: bytes, file_name: str) -> ParsedReport:
     raw = [row for row in raw if any(clean_text(cell) for cell in row)]
     if not raw:
         raise ReportFormatError("The file has no header row.")
-    headers = [normalise_header(cell) for cell in raw[0]]
-    columns: dict[str, int] = {}
-    for field_name, aliases in HEADER_ALIASES.items():
-        for alias in aliases:
-            if alias in headers:
-                columns[field_name] = headers.index(alias)
-                break
-    missing = [name for name in REQUIRED_FIELDS if name not in columns]
-    if missing:
-        readable = ", ".join(HEADER_ALIASES[name][0].title() for name in missing)
-        raise ReportFormatError(f"Required columns are missing: {readable}.")
+    return raw
 
-    report = ParsedReport()
+
+def read_headers(content: bytes, file_name: str) -> tuple[list[str], int]:
+    """A sample file's normalised headers and how many data rows it has."""
+    raw = _read_rows(content, file_name)
+    return [normalise_header(cell) for cell in raw[0]], len(raw) - 1
+
+
+def _columns(headers: list[str], mapping: dict[str, str] | None) -> dict[str, int]:
+    if not mapping:
+        mapping = suggest_mapping(headers)
+        missing = [name for name in REQUIRED_FIELDS if name not in mapping]
+        if missing:
+            readable = ", ".join(HEADER_ALIASES[name][0].title() for name in missing)
+            raise ReportFormatError(f"Required columns are missing: {readable}.")
+        return {field_name: headers.index(header) for field_name, header in mapping.items()}
+    gone = [header for header in mapping.values() if header not in headers]
+    if gone:
+        raise ColumnsChangedError(
+            "The columns in this file changed ("
+            + ", ".join(f"'{name}'" for name in gone)
+            + " not found). Review the column mapping for this source."
+        )
+    return {field_name: headers.index(header) for field_name, header in mapping.items()}
+
+
+def parse_report(
+    content: bytes, file_name: str, mapping: dict[str, str] | None = None
+) -> ParsedReport:
+    raw = _read_rows(content, file_name)
+    headers = [normalise_header(cell) for cell in raw[0]]
+    columns = _columns(headers, mapping)
+
+    report = ParsedReport(
+        headers=headers,
+        fingerprint=header_fingerprint(headers),
+        mapping={field_name: headers[index] for field_name, index in columns.items()},
+    )
     seen_ids: set[str] = set()
     seen_emails: dict[str, str] = {}
+    numeric_id_columns: set[str] = set()
     for offset, values in enumerate(raw[1:], start=2):
 
         def cell(name: str, values: list[object] = values) -> object:
             index = columns.get(name)
             return values[index] if index is not None and index < len(values) else None
 
+        for id_field in ID_FIELDS:
+            if isinstance(cell(id_field), int | float) and not isinstance(cell(id_field), bool):
+                numeric_id_columns.add(id_field)
         employee_id = clean_id(cell("employee_id"))
         if not employee_id:
-            report.issues.append(RowIssue(offset, None, "error", "Missing employee ID (Username)."))
+            report.issues.append(RowIssue(offset, None, "error", "Missing employee ID."))
             continue
         if employee_id in seen_ids:
             report.issues.append(
@@ -202,6 +309,8 @@ def parse_report(content: bytes, file_name: str) -> ParsedReport:
             sub_department=clean_text(cell("sub_department")),
             manager_employee_id=clean_id(cell("manager_employee_id")),
             hod_employee_id=clean_id(cell("hod_employee_id")),
+            manager_name=clean_text(cell("manager_name")),
+            hod_name=clean_text(cell("hod_name")),
         )
         email = clean_text(cell("email")).casefold()
         if email and not EMAIL_PATTERN.match(email):
@@ -227,8 +336,23 @@ def parse_report(content: bytes, file_name: str) -> ParsedReport:
                 RowIssue(offset, employee_id, "warning", "Listed as their own manager; ignored.")
             )
             row.manager_employee_id = None
+            row.manager_name = ""
         if row.hod_employee_id == employee_id:
-            row.hod_employee_id = None  # The head of department has no HoD above them.
+            # The head of department has no HoD above them.
+            row.hod_employee_id = None
+            row.hod_name = ""
         row.row_hash = row.fingerprint()
         report.rows.append(row)
+    for id_field in sorted(numeric_id_columns):
+        report.issues.insert(
+            0,
+            RowIssue(
+                0,
+                None,
+                "warning",
+                f"The {FIELD_LABELS[id_field]} column holds numbers, not text. If any ID "
+                "starts with 0, the export has already dropped that 0 and it cannot be "
+                "recovered here.",
+            ),
+        )
     return report

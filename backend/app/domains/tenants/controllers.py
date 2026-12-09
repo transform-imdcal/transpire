@@ -415,8 +415,11 @@ async def list_members(
                     provisioned_by=record.membership.provisioned_by,
                     employee_id=profile.employee_id if profile else None,
                     department=profile.department if profile else None,
+                    department_edited=profile.department_edited if profile else False,
+                    hr_department=profile.hr_department if profile else None,
                     sub_department=profile.sub_department if profile else None,
                     location=profile.location if profile else None,
+                    organisation=profile.organisation if profile else None,
                     manager_name=profile.manager_name if profile else None,
                     hod_name=profile.hod_name if profile else None,
                     hr_status=profile.status if profile else None,
@@ -704,6 +707,14 @@ async def change_membership_status(
                 await _ensure_owner_remains(session, tenant_id, membership_id)
         if new_status == MembershipStatus.ACTIVE and record.user.password_hash is None:
             raise MembershipConflictError("This person must accept an invitation first")
+        if new_status == MembershipStatus.ACTIVE:
+            from app.domains.directory.controllers import account_link_conflict
+
+            conflict = await account_link_conflict(
+                session, tenant_id, record.user.id, record.membership.employee_number
+            )
+            if conflict:
+                raise MembershipConflictError(conflict)
         record.membership.status = new_status
         record.membership.failed_sign_in_attempts = 0
         record.membership.locked_until = None

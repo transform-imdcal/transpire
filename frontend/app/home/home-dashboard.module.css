@@ -104,3 +104,9 @@
 .panel [data-slot="6"] { stroke: var(--slot-6); background: var(--slot-6); }
 .panel [data-slot="other"] { stroke: var(--slot-other); background: var(--slot-other); }
 @media (max-width: 26rem) { .donutBody { grid-template-columns: 1fr; justify-items: center; } .donutLegend { width: 100%; } }
+
+/* Filters: site, financial year and month */
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .75rem; }
+.filters label { display: grid; gap: .2rem; color: var(--muted); font-size: var(--tp-text-xs); font-weight: 650; }
+.filters select { min-width: 9rem; min-height: 2.35rem; cursor: pointer; border: 1px solid var(--input-line); border-radius: var(--radius-control); padding: .3rem .6rem; background: var(--input-bg); color: var(--ink); font: inherit; font-size: var(--tp-text-sm); }
+.filters select:focus { border-color: var(--blue); outline: none; }

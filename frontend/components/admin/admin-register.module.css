@@ -30,6 +30,11 @@
 .actions button:focus-visible, .segmented button:focus-visible, .panelClose:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .empty { display: grid; justify-items: center; gap: .6rem; padding: 3rem 1.25rem; color: var(--muted); font-size: var(--tp-text-sm); text-align: center; }
 .empty p { max-width: 46ch; margin: 0; line-height: 1.5; }
+.bulkBar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; border-bottom: 1px solid var(--line); padding: .6rem 1rem; background: var(--tp-blue-soft); font-size: var(--tp-text-sm); }
+.bulkBar strong { margin-right: auto; color: var(--blue-deep); }
+.table .check { width: 2.75rem; padding-right: 0; }
+.check input { width: 1rem; height: 1rem; cursor: pointer; accent-color: var(--blue); }
+.table tr[data-selected="true"] td { background: var(--tp-blue-soft); }
 .footerNote { margin: 0; padding: .7rem 1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: var(--tp-text-xs); }
 
 .panelLayer { position: fixed; z-index: 80; inset: 0; }

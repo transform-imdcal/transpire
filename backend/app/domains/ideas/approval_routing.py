@@ -124,14 +124,14 @@ async def _resolve_dynamic(
         else subject.hod_employee_id
     )
     if not target_id:
-        return [], f"{label}: none recorded for {subject.display_name} in the HR file."
+        return [], f"{label}: none recorded for {subject.display_name} in their HR source."
     target = await session.scalar(
         select(DirectoryEmployee).where(
             DirectoryEmployee.tenant_id == tenant_id, DirectoryEmployee.employee_id == target_id
         )
     )
     if target is None:
-        return [], f"{label}: HR ID {target_id} is not in the HR file."
+        return [], f"{label}: HR ID {target_id} is not in any HR source."
     if target.status == "left":
         return [], f"{label}: {target.display_name} has left the organisation."
     if target.user_id is None:
@@ -244,7 +244,9 @@ async def resolve_step(
         notes.append("The submitter cannot approve their own idea.")
 
     if not approvers:
-        rule = str(stage.get("on_unresolved") or "skip")
+        # A reporting manager or HoD who cannot be found, or who is the submitter, means
+        # the step is skipped; the reason stays on the idea. Fallbacks apply to fixed steps.
+        rule = "skip" if source == "dynamic" else str(stage.get("on_unresolved") or "skip")
         if rule == "fallback_group":
             group, members = await _group_members(
                 session, tenant_id, stage.get("fallback_group_id"), lock=False

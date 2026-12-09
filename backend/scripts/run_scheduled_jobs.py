@@ -2,9 +2,10 @@
 
     */15 * * * * cd /srv/transpire/backend && .venv/bin/python scripts/run_scheduled_jobs.py
 
-For each workspace it: fetches the HR report from its SFTP server (at most once per
---fetch-every-hours), applies any file dropped into its local inbox folder, and sends
-overdue approval reminders, and clears uploads that were never finished. Every step is idempotent, so overlapping or repeated runs
+For each workspace it: fetches each HR source's report from its SFTP server (at most once
+per --fetch-every-hours), applies any file dropped into a source's inbox folder, deletes
+processed HR files older than the source's retention period, sends overdue approval
+reminders, and clears uploads that were never finished. Every step is idempotent, so overlapping or repeated runs
 are harmless; a failure in one workspace never stops the others.
 """
 
@@ -17,22 +18,32 @@ from sqlalchemy import select, text
 from app.core.config import get_settings
 from app.core.database import session_factory
 from app.core.tenant_context import apply_tenant_to_transaction
-from app.domains.directory.models import DirectorySftpSource
+from app.domains.directory.models import DirectorySource
 from app.domains.directory.sftp_controllers import fetch_and_apply
-from app.domains.directory.sync import process_inbox
+from app.domains.directory.sync import process_inbox, purge_old_copies
 from app.domains.files.controllers import purge_abandoned_uploads
 from app.domains.ideas.approval_reminders import send_overdue_reminders
 
 
-async def _sftp_due(tenant_id, every: timedelta) -> bool:
+async def _sources_due(tenant_id, every: timedelta) -> list:
+    """Sources whose SFTP fetch is switched on, trusted, and not run within ``every``."""
     async with session_factory() as session, session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
-        source = await session.scalar(
-            select(DirectorySftpSource).where(DirectorySftpSource.tenant_id == tenant_id)
-        )
-        if source is None or not source.enabled or not source.trusted_host_key:
-            return False
-        return source.last_run_at is None or source.last_run_at <= datetime.now(UTC) - every
+        sources = (
+            await session.scalars(
+                select(DirectorySource).where(
+                    DirectorySource.tenant_id == tenant_id,
+                    DirectorySource.enabled.is_(True),
+                    DirectorySource.trusted_host_key.is_not(None),
+                )
+            )
+        ).all()
+        cutoff = datetime.now(UTC) - every
+        return [
+            (source.id, source.name)
+            for source in sources
+            if source.last_run_at is None or source.last_run_at <= cutoff
+        ]
 
 
 async def run(only: str | None, fetch_every: timedelta, skip_sftp: bool) -> int:
@@ -47,7 +58,9 @@ async def run(only: str | None, fetch_every: timedelta, skip_sftp: bool) -> int:
         if tenant["status"] != "active" or (only and slug != only):
             continue
         try:
-            if not skip_sftp and await _sftp_due(tenant_id, fetch_every):
+            for source_id, source_name in (
+                [] if skip_sftp else await _sources_due(tenant_id, fetch_every)
+            ):
                 async with session_factory() as session:
                     result = await fetch_and_apply(
                         tenant_id=tenant_id,
@@ -55,8 +68,10 @@ async def run(only: str | None, fetch_every: timedelta, skip_sftp: bool) -> int:
                         actor=None,
                         settings=settings,
                         session=session,
+                        source_id=source_id,
                     )
-                print(f"{slug}: SFTP {'ok' if result.ok else 'FAILED'}: {result.message}")
+                status = "ok" if result.ok else "FAILED"
+                print(f"{slug}: SFTP {source_name} {status}: {result.message}")
                 failures += 0 if result.ok else 1
             async with session_factory() as session:
                 for run_ in await process_inbox(
@@ -67,6 +82,12 @@ async def run(only: str | None, fetch_every: timedelta, skip_sftp: bool) -> int:
                     session=session,
                 ):
                     print(f"{slug}: inbox {run_.file_name} -> {run_.status}")
+            async with session_factory() as session:
+                removed = await purge_old_copies(
+                    tenant_id=tenant_id, tenant_slug=slug, settings=settings, session=session
+                )
+            if removed:
+                print(f"{slug}: removed {removed} old HR file copy(ies)")
             async with session_factory() as session:
                 sent = await send_overdue_reminders(tenant_id, settings, session)
             if sent.reminded or sent.escalated:

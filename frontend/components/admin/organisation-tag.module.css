@@ -1,0 +1,46 @@
+/* One hue per organisation (HR source). Kept away from the status hues (green, amber, red) and soft
+   enough to sit in a table. The name is always shown, so colour is never the only signal. */
+.tag {
+  --org: oklch(50% .14 252);
+  --org-soft: oklch(95.5% .03 252);
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  max-width: 100%;
+  border-radius: 999px;
+  padding: .05rem .55rem .05rem .45rem;
+  background: var(--org-soft);
+  color: var(--org);
+  font-size: var(--tp-text-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.tag::before { content: ""; flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; }
+.tag span { overflow: hidden; text-overflow: ellipsis; }
+
+.tag[data-colour="1"] { --org: oklch(50% .17 300); --org-soft: oklch(95.5% .03 300); }
+.tag[data-colour="2"] { --org: oklch(47% .09 195); --org-soft: oklch(95.5% .03 195); }
+.tag[data-colour="3"] { --org: oklch(50% .16 350); --org-soft: oklch(95.5% .03 350); }
+.tag[data-colour="4"] { --org: oklch(46% .1 120); --org-soft: oklch(95.5% .04 120); }
+.tag[data-colour="5"] { --org: oklch(46% .06 270); --org-soft: oklch(95% .015 270); }
+
+:global(html[data-theme="dark"]) .tag { --org: oklch(78% .1 252); --org-soft: oklch(30% .06 252); }
+:global(html[data-theme="dark"]) .tag[data-colour="1"] { --org: oklch(80% .11 300); --org-soft: oklch(30% .07 300); }
+:global(html[data-theme="dark"]) .tag[data-colour="2"] { --org: oklch(80% .09 195); --org-soft: oklch(29% .05 195); }
+:global(html[data-theme="dark"]) .tag[data-colour="3"] { --org: oklch(80% .11 350); --org-soft: oklch(30% .07 350); }
+:global(html[data-theme="dark"]) .tag[data-colour="4"] { --org: oklch(82% .1 120); --org-soft: oklch(29% .05 120); }
+:global(html[data-theme="dark"]) .tag[data-colour="5"] { --org: oklch(80% .05 270); --org-soft: oklch(29% .03 270); }
+
+/* Just the swatch, for places that already show the name (the source switcher). */
+.dot { --org: oklch(50% .14 252); display: inline-block; flex: none; width: .55rem; height: .55rem; border-radius: 50%; background: var(--org); }
+.dot[data-colour="1"] { --org: oklch(50% .17 300); }
+.dot[data-colour="2"] { --org: oklch(47% .09 195); }
+.dot[data-colour="3"] { --org: oklch(50% .16 350); }
+.dot[data-colour="4"] { --org: oklch(46% .1 120); }
+.dot[data-colour="5"] { --org: oklch(46% .06 270); }
+:global(html[data-theme="dark"]) .dot { --org: oklch(78% .1 252); }
+:global(html[data-theme="dark"]) .dot[data-colour="1"] { --org: oklch(80% .11 300); }
+:global(html[data-theme="dark"]) .dot[data-colour="2"] { --org: oklch(80% .09 195); }
+:global(html[data-theme="dark"]) .dot[data-colour="3"] { --org: oklch(80% .11 350); }
+:global(html[data-theme="dark"]) .dot[data-colour="4"] { --org: oklch(82% .1 120); }
+:global(html[data-theme="dark"]) .dot[data-colour="5"] { --org: oklch(80% .05 270); }

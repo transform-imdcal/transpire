@@ -1,0 +1,11 @@
+.loading { display: grid; min-height: 40vh; place-content: center; color: var(--muted); font-size: var(--tp-text-sm); }
+.stack { display: grid; gap: 1rem; }
+.field { display: grid; gap: .35rem; max-width: 32rem; }
+.field small { color: var(--muted); font-size: var(--tp-text-xs); }
+.state { display: inline-flex; align-items: center; gap: .35rem; color: var(--muted); font-size: var(--tp-text-sm); }
+.state[data-state="saved"] { color: var(--tp-success); }
+.table { width: 100%; border-collapse: collapse; font-size: var(--tp-text-sm); }
+.table th, .table td { padding: .6rem .5rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.table thead th { color: var(--muted); font-size: var(--tp-text-xs); font-weight: 700; }
+.table tbody th { width: 30%; font-weight: 650; }
+.table td :global(label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }

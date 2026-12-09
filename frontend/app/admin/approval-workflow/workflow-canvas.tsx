@@ -80,7 +80,7 @@ function StepNode({ stage, index, groups, selected, preview, onSelect }: { stage
     <span className={styles.nodeWho}>{who}{stage.source === "group" && group ? <em>{modeLabels[stage.mode].title}</em> : null}</span>
     <span className={styles.chips}>
       <span><Clock size={12} aria-hidden="true" />{stage.sla_hours}h</span>
-      <span title="If no approver is found">If none: {stage.on_unresolved === "fallback_group" ? fallback?.name ?? "group" : unresolvedLabels[stage.on_unresolved].replace("Send to a ", "").replace("Skip this step", "skip")}</span>
+      <span title="If no approver is found">If none: {stage.source === "dynamic" ? "skip" : stage.on_unresolved === "fallback_group" ? fallback?.name ?? "group" : unresolvedLabels[stage.on_unresolved].replace("Send to a ", "").replace("Skip this step", "skip")}</span>
       {stage.skip_if_same_as_previous ? <span><SkipForward size={12} aria-hidden="true" />Skips repeats</span> : null}
       {stage.notify_kind !== "none" ? <span data-tone="notify"><BellRing size={12} aria-hidden="true" />Notifies {stage.notify_kind === "group" ? groups.find((item) => item.id === stage.notify_group_id)?.name ?? "a group" : stage.notify_kind === "hods_all" ? "all HoDs" : "HoDs here"}</span> : null}
     </span>
