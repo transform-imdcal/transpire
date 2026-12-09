@@ -6,7 +6,6 @@ import {
   Check,
   CheckCircle2,
   CircleDollarSign,
-  Compass,
   Clock3,
   FileText,
   Gauge,
@@ -34,6 +33,7 @@ import { canContribute } from "@/lib/roles";
 import { GuidedTour, startTour, useTour } from "@/components/ui/guided-tour";
 import { queueFlashToast } from "@/components/ui/flash-toast";
 import { IdeaAttachments } from "@/components/ideas/idea-attachments";
+import { HowToMenu } from "@/components/learn/how-to-menu";
 import { submitIdeaTourSteps, SUBMIT_IDEA_TOUR_VERSION } from "./submit-idea-tour";
 import styles from "./submission.module.css";
 
@@ -442,7 +442,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
       eyebrow={draft?.status === "needs_correction" ? "Correction requested" : draft ? "Draft idea" : undefined}
       title={draft?.status === "needs_correction" ? `Correct ${draft.reference}` : draft ? `Continue ${draft.reference}` : "Submit an idea"}
       description={undefined}
-      actions={<button type="button" className={styles.secondary} onClick={() => { if (step !== 1) goToStep(1); startTour("submit_idea"); }}><Compass size={16} aria-hidden="true" />How to submit</button>}
+      actions={<HowToMenu className={styles.secondary} onTour={() => { if (step !== 1) goToStep(1); startTour("submit_idea"); }} />}
     >
       {draft?.status === "needs_correction" ? <section className={styles.correctionBanner}><RotateCcw size={20} /><div><p>Approver feedback</p><h2>Changes requested</h2><span>{correctionReason || "Update the idea and resubmit it."}</span></div><Link href={`/ideas/${draft.id}#approval`}>View approval history</Link></section> : null}
       <nav className={styles.stepNavigation} aria-label="Idea submission progress">

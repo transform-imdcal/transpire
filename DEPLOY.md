@@ -955,3 +955,56 @@ Run `dc logs email-worker`. Check the SMTP settings, and that `OUTBOX_ENCRYPTION
 - [ ] Backups copied off-host and a restore tested (step 14)
 - [ ] `OUTBOX_ENCRYPTION_KEY` and the database password backed up off the server
 - [ ] DNS TTL raised back to 3600 once stable
+
+## 18. Learning Center videos
+
+Guide videos aren't in the repository or the Docker image. One copy of each lives in the attachments bucket (`S3_BUCKET`) under `learning/{guide}/`, shared by every workspace.
+
+- **Watching:** the player calls `GET /api/v1/t/{workspace}/learning-media/{guide}/{file}`. The API checks the session and redirects (307) to a signed S3 link, and the video streams straight from the bucket. It works the same way as attachment previews.
+- **Uploading:** a platform administrator uses **Administration → Platform → Learning media**. The browser posts the file straight to the bucket with a signed form, the same way attachment uploads work. The API then checks that it really is an MP4 or a JPEG; anything else is deleted and nothing changes for viewers. Each upload is written to the audit log. Nobody needs AWS access.
+
+The screenshots in the text guide stay in the app.
+
+### 18.1 One-time AWS change (ask IT)
+
+1. **Let the instance role manage the folder.** Add this statement to the `transpire-ec2` role's S3 policy, next to its existing `tenants/*` statements. The role's existing KMS permissions on the bucket key (`kms:GenerateDataKey`, `kms:Decrypt`), already used by attachments, cover encryption.
+
+   ```json
+   {
+     "Sid": "LearningCenterMedia",
+     "Effect": "Allow",
+     "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+     "Resource": "arn:aws:s3:::<S3_BUCKET>/learning/*"
+   }
+   ```
+
+   If `S3_PREFIX` is set, use `<S3_BUCKET>/<S3_PREFIX>/learning/*`. `PutObject` lets the signed upload forms work; `DeleteObject` lets the API remove a file that fails the type check.
+2. **Keep the files.** Check that no lifecycle (expiry) rule applies to `learning/`. The attachment retention rule must stay limited to `tenants/`.
+3. **CORS:** uploads need the bucket to allow `POST` from `https://<APP_DOMAIN>`, the same rule attachment uploads need. If attachment uploads already work in this environment, it's in place; if not, IT adds a CORS rule allowing `POST` from that origin.
+
+### 18.2 Upload a guide (first time, and whenever the video is re-rendered)
+
+1. Build the files on a workstation with the `promo-video` project rendered and ffmpeg installed:
+   ```bash
+   cd frontend
+   node scripts/build-learning-media.mjs
+   ```
+   This writes `video-1080.mp4`, `video-720.mp4` and `poster.jpg` to `public/media/learn/submit-an-idea/`, which isn't committed. It also refreshes the chapter timings in `lib/learn/submit-an-idea.media.json` and the screenshots: commit those and deploy, so the chapter strip matches the new video.
+2. Sign in as a platform administrator, open **Administration → Learning media**, and upload the three files.
+
+A new guide needs its slug in `GUIDES` (`backend/app/domains/learning/catalog.py`) and its page in `frontend/lib/learn/guides/`; it then appears on the Learning media page.
+
+### 18.3 Settings
+
+In the root `.env` (frontend build time):
+
+```bash
+NEXT_PUBLIC_LEARN_MEDIA_SOURCE=s3
+```
+
+This is the default in `deploy/docker-compose.prod.yml`. It is a build-time value, so change it by rebuilding the frontend (a normal release does that). Optionally, set `LEARNING_MEDIA_URL_SECONDS` (default `14400`, 4 hours): how long one signed playback link works. If a link stops working mid-video, the player asks for a fresh one and carries on from the same moment.
+
+### 18.4 Check it
+
+- **Upload:** the Learning media page shows each file as **Uploaded**, with its size and time. An upload that fails with **403** from S3 means the `PutObject` permission in 18.1 is missing.
+- **Playback:** sign in, open **Learning Center → How to submit an idea** and press play. In the browser's network panel, `learning-media/…/video-1080.mp4` returns **307** and the S3 request returns **206** (partial content). A **403** from S3 means `GetObject` is missing.

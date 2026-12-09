@@ -54,6 +54,11 @@ export function platformTourSteps({ workspaceName, canSubmit, hasAdministration 
       body: <p>Because you manage this workspace, you can set up people, catalogues, approval workflows and reminders here.</p>,
     },
     {
+      target: "nav-learn",
+      title: "Learning Center",
+      body: <p>Short videos and step-by-step guides, starting with how to submit an idea. Watch, or read at your own pace.</p>,
+    },
+    {
       target: "account",
       title: "Your profile and this tour",
       body: <p>Edit your profile, review your activity, switch organisation or theme. Choose <strong>Take the tour</strong> here whenever you want a refresher.</p>,

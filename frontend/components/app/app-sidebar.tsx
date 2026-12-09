@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Bell, ChevronsUpDown, Compass, FileClock, FileText, FolderKanban, Home, Inbox, ListFilter, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Settings2, Trophy, X } from "lucide-react";
+import { ArrowLeft, Bell, ChevronsUpDown, Compass, FileClock, FileText, FolderKanban, GraduationCap, Home, Inbox, ListFilter, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Pencil, Plus, Settings2, Trophy, X } from "lucide-react";
 import Image from "next/image";
 import { BetaTag } from "@/components/ui/beta-tag";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -16,7 +16,7 @@ import { ProfileAvatar } from "./profile-avatar";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import styles from "./app-sidebar.module.css";
 
-export type AppRoute = "home" | "submit" | "ideas" | "charters" | "projects" | "leaderboard" | "profile" | "notifications" | AdminRoute;
+export type AppRoute = "home" | "submit" | "ideas" | "charters" | "projects" | "leaderboard" | "learn" | "profile" | "notifications" | AdminRoute;
 
 type Workspace = { id: string; slug: string; name: string };
 
@@ -106,6 +106,7 @@ export function AppSidebar({ session, active }: { session: SessionIdentity; acti
             <NavItem href="/notifications" icon={<Inbox size={18} />} label="Inbox" tour="nav-inbox" active={active === "notifications"} badge={badge} ariaLabel={approvalCount ? inboxLabel : undefined} />
           </NavGroup>
           {adminHref ? <NavGroup label="Manage"><NavItem href={adminHref} icon={<Settings2 size={18} />} label="Administration" tour="nav-admin" active={false} /></NavGroup> : null}
+          <NavGroup label="Help"><NavItem href="/learn" icon={<GraduationCap size={18} />} label="Learning Center" tour="nav-learn" active={active === "learn"} /></NavGroup>
         </nav>
       </>}
 

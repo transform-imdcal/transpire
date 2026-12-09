@@ -24,7 +24,9 @@
 .submit:hover { background: var(--blue-deep); }
 .submit[data-active="true"] { box-shadow: 0 0 0 2px var(--sb-surface), 0 0 0 4px oklch(59% .14 242 / .45); }
 
-.back { display: flex; min-height: 2.6rem; align-items: center; gap: .6rem; border: 1px solid var(--sb-line); border-radius: .6rem; padding: 0 .75rem; color: var(--sb-ink); font-size: var(--tp-text-sm); font-weight: 600; white-space: nowrap; }
+/* Same geometry as nav rows (padding minus the 1px border, same gap) so the arrow lines up with the icons below. */
+.back { display: flex; min-height: 2.6rem; align-items: center; gap: .75rem; border: 1px solid var(--sb-line); border-radius: .6rem; padding: 0 calc(.7rem - 1px); color: var(--sb-ink); font-size: var(--tp-text-sm); font-weight: 600; white-space: nowrap; }
+.back svg { flex: 0 0 auto; }
 .back:hover { background: var(--sb-hover); }
 .nav { display: grid; align-content: start; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; flex: 1 1 auto; }
 .group p { margin: 0 0 .3rem; padding: 0 .7rem; color: var(--sb-muted); font-size: var(--tp-text-xs); font-weight: 700; white-space: nowrap; }
@@ -96,7 +98,7 @@
   .sidebar[data-collapsed="true"] .accountText,
   .sidebar[data-collapsed="true"] .accountChevron { display: none; }
   .sidebar[data-collapsed="true"] .group p { overflow: hidden; height: 0; margin: 0; }
-  .sidebar[data-collapsed="true"] .submit, .sidebar[data-collapsed="true"] .back { padding: 0; }
+  .sidebar[data-collapsed="true"] .submit, .sidebar[data-collapsed="true"] .back { justify-content: center; padding: 0; }
   .sidebar[data-collapsed="true"] .item, .sidebar[data-collapsed="true"] .collapse, .sidebar[data-collapsed="true"] .accountTrigger { justify-content: center; padding-inline: 0; }
   /* The sidebar clips sideways overflow, so in icon mode the account menu opens beside it instead. */
   .sidebar[data-collapsed="true"] .account[data-placement="sidebar"] .menu { position: fixed; z-index: 75; bottom: .75rem; left: calc(var(--nav-w) + .5rem); box-shadow: 0 18px 50px oklch(18% .05 254 / .22); }

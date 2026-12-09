@@ -58,6 +58,7 @@ class TenantResolutionMiddleware(BaseHTTPMiddleware):
                 "profile",
                 "audit",
                 "files",
+                "learning-media",
             )
         )
         self.api_v1_prefix = settings.api_v1_prefix.rstrip("/")

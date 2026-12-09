@@ -6,3 +6,5 @@ tests
 npm-debug.log*
 Dockerfile
 .dockerignore
+# Learning Center videos are played from S3 in production.
+public/media/learn/*/video-*.mp4

@@ -21,6 +21,7 @@ services:
       args:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Set NEXT_PUBLIC_API_URL in the root .env}
         NEXT_PUBLIC_CSRF_COOKIE_NAME: ${NEXT_PUBLIC_CSRF_COOKIE_NAME:-transpire_csrf}
+        NEXT_PUBLIC_LEARN_MEDIA_SOURCE: ${NEXT_PUBLIC_LEARN_MEDIA_SOURCE:-s3}
     image: transpire-frontend:latest
     restart: unless-stopped
     ports:

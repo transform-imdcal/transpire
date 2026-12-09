@@ -180,6 +180,11 @@ class Settings(BaseSettings):
     storage_url_seconds: int = Field(
         default=300, ge=30, le=3600, validation_alias="STORAGE_URL_SECONDS"
     )
+    # Learning Center videos are played from one signed link while the viewer watches and
+    # seeks, so it must outlive a long pause. Guides hold no tenant data.
+    learning_media_url_seconds: int = Field(
+        default=14400, ge=300, le=43200, validation_alias="LEARNING_MEDIA_URL_SECONDS"
+    )
     # Platform ceilings. A Workspace Admin can tighten these, never raise them. The bucket
     # was agreed with IT for files up to 5 MB.
     attachment_max_file_mb: int = Field(

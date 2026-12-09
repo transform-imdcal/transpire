@@ -21,6 +21,7 @@ test("email domains and malformed shortnames are not route identities", () => {
 test("tenant navigation prefixes application routes but not the public website", () => {
   assert.equal(isTenantScopedPath("/home"), true);
   assert.equal(isTenantScopedPath("/ideas/123?section=approval"), true);
+  assert.equal(isTenantScopedPath("/learn/submit-an-idea"), true);
   assert.equal(isTenantScopedPath("/"), false);
   assert.equal(isTenantScopedPath("/#platform"), false);
   assert.equal(isTenantScopedPath("/accept-invitation"), false);

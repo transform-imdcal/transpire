@@ -36,6 +36,8 @@
 .pageHeader > div:first-child > h1, .app[data-area="workspace"] .pageHeader > div:first-child > h1, .app[data-area="admin"] .pageHeader > div:first-child > h1 { font-size: clamp(1.3rem, 1.8vw, 1.55rem); letter-spacing: -.025em; }
 .pageHeader > div:first-child > span { margin-top: .3rem; font-size: var(--tp-text-sm); }
 .breadcrumb ol { margin-bottom: .3rem; }
+.pageHeader > div:first-child > p a { color: inherit; text-decoration: none; }
+.pageHeader > div:first-child > p a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .breadcrumb a { color: var(--muted); text-decoration: none; }
 .breadcrumb a:hover { color: var(--blue-deep); text-decoration: underline; text-underline-offset: 3px; }
 .breadcrumb li:last-child { overflow: hidden; max-width: 40ch; text-overflow: ellipsis; white-space: nowrap; }

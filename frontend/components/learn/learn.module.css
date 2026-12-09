@@ -1,0 +1,99 @@
+/* Learning Center: hub cards, guide video with chapter strip, and the text guide with animated panes. */
+.loading { display: grid; min-height: 60vh; color: var(--muted); place-items: center; }
+
+.primary, .secondary { display: inline-flex; min-height: 2.75rem; cursor: pointer; align-items: center; justify-content: center; gap: .45rem; border-radius: var(--radius-control); padding: .55rem 1rem; font: inherit; font-size: var(--tp-text-sm); font-weight: 760; text-decoration: none; transition: background 180ms ease-out, border-color 180ms ease-out; }
+.primary { border: 1px solid var(--blue); background: var(--blue); color: var(--on-accent); }
+.primary:hover { border-color: var(--blue-deep); background: var(--blue-deep); }
+.secondary { border: 1px solid var(--tp-line-strong); background: var(--tp-surface); color: var(--ink); }
+.secondary:hover { background: var(--tp-blue-soft); }
+.primary:focus-visible, .secondary:focus-visible, .watchPart:focus-visible, .chapters button:focus-visible, .card:focus-visible, .paneToggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Hub */
+.hub { display: grid; gap: 1.1rem; margin: 0; padding: 0; list-style: none; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
+.card { display: flex; height: 100%; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--tp-surface); color: inherit; text-decoration: none; transition: border-color 180ms ease-out, box-shadow 180ms ease-out; }
+.card:hover { border-color: var(--blue); box-shadow: 0 .6rem 1.6rem oklch(25% .04 250 / .1); }
+.cardPoster { position: relative; display: block; aspect-ratio: 16 / 9; background: var(--navy); }
+.cardPoster img { width: 100%; height: 100%; object-fit: cover; }
+.cardPlay { position: absolute; inset: 0; display: grid; margin: auto; width: 3.2rem; height: 3.2rem; place-items: center; border-radius: 50%; background: oklch(100% 0 0 / .92); color: var(--blue-deep); transition: transform 180ms var(--ease-out); }
+.card:hover .cardPlay { transform: scale(1.08); }
+.cardBody { display: grid; gap: .3rem; padding: .85rem 1rem 1rem; }
+.cardBody > strong { font-size: var(--tp-text-lg); letter-spacing: -.015em; }
+.cardBody > span { color: var(--muted); font-size: var(--tp-text-sm); }
+.cardBody small { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin-top: .35rem; color: var(--muted); font-size: var(--tp-text-xs); font-weight: 700; }
+.cardBody small span { display: inline-flex; align-items: center; gap: .3rem; }
+.watched { color: var(--tp-success); }
+.inProgress { color: var(--blue-deep); }
+
+/* Video and chapter strip */
+.player { scroll-margin-top: calc(var(--topbar-h, 0px) + 6rem); }
+.videoFrame { position: relative; overflow: hidden; border-radius: var(--radius-panel); background: var(--navy); aspect-ratio: 16 / 9; }
+.videoFrame video { display: block; width: 100%; height: 100%; }
+.resume { position: absolute; right: 0; bottom: 4.5rem; left: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; pointer-events: none; }
+.resume button { pointer-events: auto; box-shadow: 0 .5rem 1.4rem oklch(10% .03 254 / .35); }
+.chapters { margin-top: .6rem; overflow-x: auto; }
+.chapters ol { display: flex; gap: .35rem; min-width: 44rem; margin: 0; padding: 0; list-style: none; }
+.chapters li { flex-basis: 0; min-width: 6.5rem; }
+.chapters button { display: grid; width: 100%; cursor: pointer; gap: .3rem; border: 0; border-radius: var(--radius-control); padding: .35rem .3rem .4rem; background: transparent; color: var(--muted); font: inherit; text-align: left; }
+.chapters button:hover { background: var(--hover); color: var(--ink); }
+.chapters button strong { overflow: hidden; font-size: var(--tp-text-xs); font-weight: 760; text-overflow: ellipsis; white-space: nowrap; }
+.chapters button small { font-size: var(--tp-text-xs); font-variant-numeric: tabular-nums; }
+.chapters button[aria-current="step"] { color: var(--blue-deep); }
+.chapterBar { display: block; height: .25rem; overflow: hidden; border-radius: 999px; background: var(--line); }
+.chapterBar i { display: block; height: 100%; background: var(--blue); transform-origin: left; }
+.readLink { display: inline-flex; align-items: center; gap: .35rem; margin-top: .9rem; color: var(--muted); font-size: var(--tp-text-sm); font-weight: 700; text-decoration: none; }
+.readLink:hover { color: var(--blue-deep); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Text guide */
+.guide { margin-top: 2.2rem; border-top: 1px solid var(--line); padding-top: 1.4rem; scroll-margin-top: calc(var(--topbar-h, 0px) + 6rem); }
+.guide > h2 { margin: 0 0 .4rem; font-size: var(--tp-text-lg); letter-spacing: -.02em; }
+.chapter { padding-top: 1.4rem; }
+.chapter > h3 { display: flex; align-items: center; gap: .55rem; margin: 0 0 .9rem; font-size: 1.15rem; letter-spacing: -.02em; }
+.stepBadge { display: grid; width: 1.65rem; height: 1.65rem; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--blue); color: var(--on-accent); font-size: var(--tp-text-xs); font-weight: 800; }
+.topic { display: grid; gap: 1.1rem 2rem; align-items: center; border: 1px solid var(--line); border-radius: var(--radius-panel); padding: 1.1rem; background: var(--tp-surface); grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); scroll-margin-top: calc(var(--topbar-h, 0px) + 6rem); }
+.topic + .topic { margin-top: .9rem; }
+.topicText h4 { margin: 0 0 .55rem; font-size: var(--tp-text-md); }
+.topicText ul { display: grid; gap: .45rem; margin: 0; padding-left: 1.1rem; font-size: var(--tp-text-sm); line-height: 1.55; }
+.tip, .mistake { display: flex; gap: .5rem; margin: .85rem 0 0; border-radius: var(--radius-control); padding: .55rem .7rem; font-size: var(--tp-text-sm); line-height: 1.5; }
+.tip svg, .mistake svg { flex: 0 0 auto; margin-top: .2rem; }
+.tip { background: var(--tp-blue-soft); }
+.tip svg { color: var(--blue-deep); }
+.mistake { background: var(--tp-warning-soft); }
+.mistake svg { color: var(--tp-warning); }
+.watchPart { display: inline-flex; align-items: center; gap: .4rem; margin-top: .9rem; cursor: pointer; border: 0; border-radius: var(--radius-control); padding: .4rem .5rem .4rem 0; background: transparent; color: var(--blue-deep); font: inherit; font-size: var(--tp-text-sm); font-weight: 760; }
+.watchPart:hover { text-decoration: underline; text-underline-offset: 3px; }
+.watchPart small { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Animated pane: a browser frame onto a real screenshot, moved by a CSS camera. */
+.pane { position: relative; margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--panel); box-shadow: 0 .5rem 1.4rem oklch(25% .04 250 / .08); }
+.paneChrome { display: flex; gap: .3rem; border-bottom: 1px solid var(--line); padding: .45rem .6rem; background: var(--tp-surface); }
+.paneChrome i { width: .5rem; height: .5rem; border-radius: 50%; background: var(--line); }
+.paneView { position: relative; overflow: hidden; aspect-ratio: 16 / 9; background: var(--paper); container-type: inline-size; }
+.paneCamera { position: absolute; top: 0; left: 0; width: 100%; transform-origin: 0 0; transition: transform 900ms cubic-bezier(.65, 0, .35, 1); will-change: transform; }
+.paneCamera img { position: absolute; top: 0; left: 0; width: 100%; height: auto; opacity: 0; transition: opacity 320ms ease-out; }
+.paneCamera img[data-active="true"] { opacity: 1; }
+.paneView[data-quick="true"] .paneCamera img { transition-duration: 0ms; }
+.callout { position: absolute; border: 2.5px solid var(--brand-red, var(--red)); border-radius: 6px; box-shadow: 0 0 0 4px oklch(62% .22 23 / .16); pointer-events: none; transition: left 900ms cubic-bezier(.65, 0, .35, 1), top 900ms cubic-bezier(.65, 0, .35, 1), width 900ms cubic-bezier(.65, 0, .35, 1), height 900ms cubic-bezier(.65, 0, .35, 1); animation: callout-in 420ms 650ms both cubic-bezier(.16, 1, .3, 1); }
+.callout span { position: absolute; bottom: calc(100% + 6px); left: -2px; border-radius: 4px; padding: .2rem .5rem; background: var(--brand-red, var(--red)); color: #fff; font-size: .75rem; font-weight: 760; white-space: nowrap; }
+.callout[data-below="true"] span { top: calc(100% + 6px); bottom: auto; }
+@keyframes callout-in { from { opacity: 0; transform: scale(1.06); } to { opacity: 1; transform: scale(1); } }
+.paneToggle { position: absolute; right: .5rem; bottom: .5rem; display: grid; width: 2rem; height: 2rem; cursor: pointer; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--tp-surface); color: var(--ink); opacity: .85; }
+.paneToggle:hover { opacity: 1; }
+.paneDots { position: absolute; bottom: .95rem; left: 50%; display: flex; gap: .3rem; margin: 0; padding: .25rem .4rem; list-style: none; border-radius: 999px; background: oklch(100% 0 0 / .8); transform: translateX(-50%); }
+.paneDots li { width: .4rem; height: .4rem; border-radius: 50%; background: var(--tp-line-strong); transition: background 200ms ease-out, width 200ms ease-out; }
+.paneDots li[data-active="true"] { width: 1rem; border-radius: 999px; background: var(--blue); }
+
+@media (max-width: 56rem) {
+  .topic { grid-template-columns: 1fr; }
+  .topic .pane { order: -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .paneCamera, .callout { transition: none; animation: none; }
+}
+
+/* "How to submit" menu on the idea form */
+.howTo { position: relative; }
+.howToMenu { position: absolute; z-index: 40; top: calc(100% + .4rem); right: 0; display: grid; min-width: 15rem; border: 1px solid var(--line); border-radius: var(--radius-panel); padding: .35rem; background: var(--field); box-shadow: 0 1.1rem 2.8rem oklch(25% .04 250 / .16); }
+.howToMenu button, .howToMenu a { display: flex; min-height: 2.75rem; cursor: pointer; align-items: center; gap: .55rem; border: 0; border-radius: var(--radius-control); padding: .5rem .65rem; background: transparent; color: var(--ink); font: inherit; font-size: var(--tp-text-sm); font-weight: 700; text-align: left; text-decoration: none; }
+.howToMenu svg { color: var(--blue-deep); }
+.howToMenu small { margin-left: auto; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.howToMenu button:hover, .howToMenu a:hover, .howToMenu button:focus-visible, .howToMenu a:focus-visible { outline: none; background: var(--hover); }

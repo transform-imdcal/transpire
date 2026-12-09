@@ -17,6 +17,7 @@ import os
 import shutil
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -45,6 +46,12 @@ class StorageNotConfiguredError(RuntimeError):
 
 class StoredObjectMissingError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class StoredObject:
+    size: int
+    modified: datetime
 
 
 @dataclass(frozen=True)
@@ -122,6 +129,21 @@ class LocalStorage:
     async def download_url(self, key: str, filename: str, content_type: str, inline: bool) -> None:
         # Served by the API itself (see stream_local_object); no signed URL exists.
         return None
+
+    async def media_url(self, key: str, content_type: str, seconds: int) -> None:
+        # Served by the API itself; no signed URL exists.
+        return None
+
+    async def stat(self, key: str) -> StoredObject | None:
+        path = self.path(key)
+        if not path.is_file():
+            return None
+        info = path.stat()
+        return StoredObject(size=info.st_size, modified=datetime.fromtimestamp(info.st_mtime, UTC))
+
+    async def read_head(self, key: str, length: int) -> bytes:
+        with open(self.path(key), "rb") as source:  # noqa: ASYNC230 - development backend only
+            return source.read(length)
 
 
 class S3Storage:
@@ -239,6 +261,35 @@ class S3Storage:
                 "ResponseContentDisposition": _disposition(filename, inline),
             },
             ExpiresIn=60,
+        )
+
+    async def stat(self, key: str) -> StoredObject | None:
+        from botocore.exceptions import ClientError
+
+        try:
+            head = await asyncio.to_thread(self.client.head_object, Bucket=self.bucket, Key=key)
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") in {"404", "NoSuchKey", "NotFound"}:
+                return None
+            raise
+        return StoredObject(size=int(head["ContentLength"]), modified=head["LastModified"])
+
+    async def read_head(self, key: str, length: int) -> bytes:
+        response = await asyncio.to_thread(
+            self.client.get_object, Bucket=self.bucket, Key=key, Range=f"bytes=0-{length - 1}"
+        )
+        return await asyncio.to_thread(response["Body"].read)
+
+    async def media_url(self, key: str, content_type: str, seconds: int) -> str:
+        """A signed link for streaming shared media (Learning Center video). Browsers send
+        Range requests to it while playing and seeking, so it lives for ``seconds``. A link
+        signed with instance-role credentials also stops working when those credentials
+        rotate, so players must be ready to ask for a fresh one."""
+        return await asyncio.to_thread(
+            self.client.generate_presigned_url,
+            "get_object",
+            Params={"Bucket": self.bucket, "Key": key, "ResponseContentType": content_type},
+            ExpiresIn=seconds,
         )
 
 
