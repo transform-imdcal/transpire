@@ -9,6 +9,7 @@ from app.domains.configuration.controllers import (
     ConfigurationNotFoundError,
     create_item,
     create_workflow_version,
+    discard_workflow_version,
     list_approver_groups,
     list_items,
     list_workflow_assignees,
@@ -17,6 +18,7 @@ from app.domains.configuration.controllers import (
     publish_workflow_version,
     save_approver_group,
     update_item,
+    update_workflow_version,
 )
 from app.domains.configuration.schemas import (
     ApproverGroupCommand,
@@ -31,6 +33,7 @@ from app.domains.configuration.schemas import (
     WorkflowSummary,
     WorkflowVersionCreate,
     WorkflowVersionSummary,
+    WorkflowVersionUpdate,
 )
 from app.domains.identity.dependencies import (
     SessionDependency,
@@ -126,6 +129,44 @@ async def post_workflow_version(
         raise HTTPException(status_code=404, detail="Workflow not found.") from error
     except ConfigurationConflictError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.put("/workflows/{workflow_id}/versions/{version_id}", response_model=WorkflowVersionSummary)
+async def put_workflow_version(
+    workflow_id: uuid.UUID,
+    version_id: uuid.UUID,
+    command: WorkflowVersionUpdate,
+    identity: TenantAdminIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> WorkflowVersionSummary:
+    try:
+        return await update_workflow_version(
+            tenant.tenant_id, identity.user.id, workflow_id, version_id, command, session
+        )
+    except ConfigurationNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Workflow version not found.") from error
+    except ConfigurationConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.delete("/workflows/{workflow_id}/versions/{version_id}", status_code=204)
+async def delete_workflow_version(
+    workflow_id: uuid.UUID,
+    version_id: uuid.UUID,
+    identity: TenantAdminIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> Response:
+    try:
+        await discard_workflow_version(
+            tenant.tenant_id, identity.user.id, workflow_id, version_id, session
+        )
+    except ConfigurationNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Workflow version not found.") from error
+    except ConfigurationConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return Response(status_code=204)
 
 
 @router.post("/workflows/{workflow_id}/versions/{version_id}/publish", status_code=204)

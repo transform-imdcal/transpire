@@ -32,6 +32,7 @@ from app.domains.configuration.schemas import (
     WorkflowSummary,
     WorkflowVersionCreate,
     WorkflowVersionSummary,
+    WorkflowVersionUpdate,
 )
 from app.domains.configuration.urs_templates import URS_TEMPLATE_CATALOG
 
@@ -285,6 +286,18 @@ async def update_item(
         return _item_summary(item, resolved_site_ids)
 
 
+def _version_summary(version: WorkflowVersion) -> WorkflowVersionSummary:
+    return WorkflowVersionSummary(
+        id=version.id,
+        version=version.version,
+        status=version.status.value,
+        stages=[WorkflowStage.model_validate(stage) for stage in version.stages],
+        published_at=version.published_at,
+        created_at=version.created_at,
+        updated_at=version.updated_at,
+    )
+
+
 def _workflow_summary(
     definition: WorkflowDefinition, versions: list[WorkflowVersion]
 ) -> WorkflowSummary:
@@ -294,17 +307,7 @@ def _workflow_summary(
         name=definition.name,
         description=definition.description,
         is_active=definition.is_active,
-        versions=[
-            WorkflowVersionSummary(
-                id=version.id,
-                version=version.version,
-                status=version.status.value,
-                stages=[WorkflowStage.model_validate(stage) for stage in version.stages],
-                published_at=version.published_at,
-                created_at=version.created_at,
-            )
-            for version in versions
-        ],
+        versions=[_version_summary(version) for version in versions],
     )
 
 
@@ -398,6 +401,21 @@ async def _resolve_workflow_stages(
     return resolved
 
 
+async def _open_draft(
+    session: AsyncSession, tenant_id: uuid.UUID, workflow_id: uuid.UUID
+) -> WorkflowVersion | None:
+    return await session.scalar(
+        select(WorkflowVersion)
+        .where(
+            WorkflowVersion.tenant_id == tenant_id,
+            WorkflowVersion.workflow_id == workflow_id,
+            WorkflowVersion.status == WorkflowVersionStatus.DRAFT,
+        )
+        .order_by(WorkflowVersion.version.desc())
+        .limit(1)
+    )
+
+
 async def create_workflow_version(
     tenant_id: uuid.UUID,
     actor_user_id: uuid.UUID,
@@ -405,11 +423,19 @@ async def create_workflow_version(
     command: WorkflowVersionCreate,
     session: AsyncSession,
 ) -> WorkflowVersionSummary:
+    """Start a new draft. A workflow has at most one draft: edit it rather than adding
+    another, so small changes never mint a new version number."""
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
-        workflow = await repository.get_workflow(session, tenant_id, workflow_id)
+        workflow = await repository.get_workflow(session, tenant_id, workflow_id)  # locks
         if workflow is None:
             raise ConfigurationNotFoundError
+        existing = await _open_draft(session, tenant_id, workflow_id)
+        if existing is not None:
+            raise ConfigurationConflictError(
+                f"Draft version {existing.version} already exists. Open it to keep editing, "
+                "or discard it first."
+            )
         stages = await _resolve_workflow_stages(tenant_id, command, session)
         version = WorkflowVersion(
             tenant_id=tenant_id,
@@ -420,6 +446,7 @@ async def create_workflow_version(
         )
         session.add(version)
         await session.flush()
+        await session.refresh(version)
         record_audit_event(
             session,
             tenant_id=tenant_id,
@@ -432,14 +459,85 @@ async def create_workflow_version(
             summary=f"Created draft version {version.version} of {workflow.name}.",
             details={"workflow_id": str(workflow_id), "stage_count": len(stages)},
         )
-        return WorkflowVersionSummary(
-            id=version.id,
-            version=version.version,
-            status=version.status.value,
-            stages=stages,
-            published_at=None,
-            created_at=version.created_at,
+        return _version_summary(version)
+
+
+async def update_workflow_version(
+    tenant_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    version_id: uuid.UUID,
+    command: WorkflowVersionUpdate,
+    session: AsyncSession,
+) -> WorkflowVersionSummary:
+    """Save changes to the draft in place; its version number stays the same."""
+    async with session.begin():
+        await apply_tenant_to_transaction(session, tenant_id)
+        workflow = await repository.get_workflow(session, tenant_id, workflow_id)
+        version = await repository.get_version(session, tenant_id, workflow_id, version_id)
+        if workflow is None or version is None:
+            raise ConfigurationNotFoundError
+        if version.status != WorkflowVersionStatus.DRAFT:
+            raise ConfigurationConflictError(
+                f"Version {version.version} is no longer a draft. Reload to see the latest."
+            )
+        if (
+            command.expected_updated_at is not None
+            and version.updated_at is not None
+            and abs((version.updated_at - command.expected_updated_at).total_seconds()) > 0.001
+        ):
+            raise ConfigurationConflictError(
+                f"Someone else saved draft version {version.version} after you opened it. "
+                "Reload to see their changes."
+            )
+        stages = await _resolve_workflow_stages(tenant_id, command, session)
+        version.stages = [stage.model_dump(mode="json") for stage in stages]
+        version.updated_at = datetime.now(UTC)
+        await session.flush()
+        record_audit_event(
+            session,
+            tenant_id=tenant_id,
+            actor_user_id=actor_user_id,
+            subject_user_id=actor_user_id,
+            event_type="workflow.version_updated",
+            entity_type="workflow_version",
+            entity_id=version.id,
+            entity_reference=f"{workflow.name} v{version.version}",
+            summary=f"Saved changes to draft version {version.version} of {workflow.name}.",
+            details={"workflow_id": str(workflow_id), "stage_count": len(stages)},
         )
+        return _version_summary(version)
+
+
+async def discard_workflow_version(
+    tenant_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    workflow_id: uuid.UUID,
+    version_id: uuid.UUID,
+    session: AsyncSession,
+) -> None:
+    """Delete a draft. Published and retired versions are history and stay."""
+    async with session.begin():
+        await apply_tenant_to_transaction(session, tenant_id)
+        workflow = await repository.get_workflow(session, tenant_id, workflow_id)
+        version = await repository.get_version(session, tenant_id, workflow_id, version_id)
+        if workflow is None or version is None:
+            raise ConfigurationNotFoundError
+        if version.status != WorkflowVersionStatus.DRAFT:
+            raise ConfigurationConflictError("Only a draft can be discarded.")
+        record_audit_event(
+            session,
+            tenant_id=tenant_id,
+            actor_user_id=actor_user_id,
+            subject_user_id=actor_user_id,
+            event_type="workflow.version_discarded",
+            entity_type="workflow_version",
+            entity_id=version.id,
+            entity_reference=f"{workflow.name} v{version.version}",
+            summary=f"Discarded draft version {version.version} of {workflow.name}.",
+            details={"workflow_id": str(workflow_id)},
+        )
+        await session.delete(version)
 
 
 async def publish_workflow_version(
@@ -495,6 +593,12 @@ async def publish_workflow_version(
                 if not fallback or not fallback.is_active:
                     raise ConfigurationConflictError(
                         f"{name}: the fallback approver group is missing or inactive."
+                    )
+            if stage.get("notify_kind") == "group":
+                notify = groups.get(str(stage.get("notify_group_id")))
+                if not notify or not notify.is_active:
+                    raise ConfigurationConflictError(
+                        f"{name}: the group to notify is missing or inactive."
                     )
         await session.execute(
             update(WorkflowVersion)
@@ -694,7 +798,12 @@ async def preview_workflow(
 ) -> WorkflowPreviewResult:
     """Show who would approve each step for one employee, without changing anything."""
     from app.domains.directory.models import DirectoryEmployee
-    from app.domains.ideas.approval_routing import MODE_LABELS, resolve_step
+    from app.domains.ideas.approval_routing import (
+        MODE_LABELS,
+        LevelTracker,
+        resolve_step,
+        stage_levels,
+    )
 
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
@@ -708,25 +817,27 @@ async def preview_workflow(
             raise ConfigurationNotFoundError
         submitter_id = subject.user_id or uuid.uuid4()
         steps: list[PreviewStep] = []
-        previous: set[uuid.UUID] = set()
-        for stage in command.stages:
-            payload = stage.model_dump(mode="json")
+        payloads = [stage.model_dump(mode="json") for stage in command.stages]
+        levels = stage_levels(payloads)
+        tracker = LevelTracker()
+        for index, stage in enumerate(command.stages):
+            payload = payloads[index]
             resolved = await resolve_step(
                 session,
                 tenant_id,
                 payload,
                 submitter_id,
-                previous,
+                tracker.enter(levels[index]),
                 activate=False,
                 subject=subject,
                 subject_loaded=True,
             )
-            if not resolved.skipped:
-                previous = {approver.user_id for approver in resolved.approvers}
+            tracker.record(resolved)
             steps.append(
                 PreviewStep(
                     key=stage.key,
                     name=stage.name,
+                    level=levels[index],
                     outcome="skipped" if resolved.skipped else "assigned",
                     mode=MODE_LABELS.get(stage.mode, stage.mode)
                     if stage.source == "group"

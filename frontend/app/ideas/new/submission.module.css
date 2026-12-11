@@ -128,7 +128,7 @@ button[data-active="true"] .radioDot::after { width: .6rem; height: .6rem; borde
 .fiveWOneH li span { color: var(--ink); }
 
 /* SQDCP toggles */
-.impactSet { display: grid; gap: .6rem; border: 0; margin: 0; padding: 0; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); }
+.impactSet { display: grid; gap: .6rem; border: 0; margin: 0 0 1.25rem; padding: 0; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); }
 .impactSet button { display: grid; min-height: 3.75rem; cursor: pointer; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .65rem; border: 1px solid var(--line); border-radius: .25rem; padding: .55rem .7rem .55rem .55rem; outline: none; background: var(--paper); color: var(--ink); font: inherit; text-align: left; transition: border-color 180ms ease-out, background 180ms ease-out, box-shadow 180ms ease-out; }
 .impactSet button:hover { border-color: var(--tp-line-strong); }
 .impactSet button:focus-visible { border-color: var(--blue); box-shadow: 0 0 0 3px oklch(59% .14 242 / .2); }
@@ -143,7 +143,7 @@ button[data-active="true"] .radioDot::after { width: .6rem; height: .6rem; borde
 .impactSet[data-invalid="true"] { border-radius: .4rem; padding: .6rem; background: var(--tp-danger-soft); box-shadow: 0 0 0 2px var(--tp-danger-line); }
 
 /* Payback + evidence */
-.payback { display: flex; align-items: flex-start; gap: .75rem; border: 1px solid var(--line); border-radius: .4rem; margin-top: 1rem; padding: .9rem 1rem; background: var(--panel); }
+.payback { display: flex; align-items: flex-start; gap: .75rem; border: 1px solid var(--line); border-radius: .4rem; margin: 1rem 0 1.25rem; padding: .9rem 1rem; background: var(--panel); }
 .payback > svg { flex: 0 0 auto; margin-top: .1rem; color: var(--muted); }
 .payback > div { display: grid; gap: .15rem; }
 .payback span { color: var(--ink); font-size: var(--tp-text-sm); font-weight: 760; }
@@ -300,3 +300,4 @@ button[data-active="true"] .radioDot::after { width: .6rem; height: .6rem; borde
 .formSection, .reviewGroup { border-color: var(--line); border-radius: var(--radius-overlay); }
 .formSection > header, .reviewGroup > header { border-bottom: 0; padding: 1.25rem 1.25rem 0; }
 .formSection > header > span { width: 1.75rem; height: 1.75rem; border-radius: 50%; background: transparent; color: var(--blue); }
+.reviewGrid + .reviewGrid { margin-top: 1rem; }

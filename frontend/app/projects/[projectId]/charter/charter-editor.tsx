@@ -45,7 +45,7 @@ const steps: Array<{ label: string; hint: string }> = [
 ];
 const impacts = [
   { value: "safety", label: "Safety" }, { value: "quality", label: "Quality" }, { value: "delivery", label: "Delivery / OTIF" },
-  { value: "cost", label: "Cost" }, { value: "productivity", label: "Productivity / People" },
+  { value: "cost", label: "Cost" }, { value: "productivity", label: "People Productivity" },
 ];
 const benefitTypes = [
   { value: "cost_saving", label: "Cost saving" }, { value: "cost_avoidance", label: "Cost avoidance" }, { value: "both", label: "Saving and avoidance" },

@@ -30,7 +30,7 @@ const STATE_PRIORITY: JourneyState[] = ["rejected", "returned", "current", "upco
 function collapse(stages: JourneyStage[]) {
   const byOrder = new Map<number, JourneyStage[]>();
   for (const stage of stages) {
-    if (stage.status === "reassigned" || stage.status === "superseded") continue;
+    if (stage.status === "reassigned" || stage.status === "superseded" || stage.status === "delegated") continue;
     byOrder.set(stage.stage_order, [...(byOrder.get(stage.stage_order) ?? []), stage]);
   }
   return [...byOrder.entries()].sort(([a], [b]) => a - b).map(([order, group]) => {

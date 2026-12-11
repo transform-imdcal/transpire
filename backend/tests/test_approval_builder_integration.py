@@ -388,6 +388,196 @@ async def test_hr_directory_drives_dynamic_approvals() -> None:
         after_owner = await act(owner, owner_h)
         assert after_owner["status"] == "approved"
 
+        # Drafts are edited in place: small changes never mint a new version number.
+        versions_url = f"{prefix}/admin/configuration/workflows/{workflow['id']}/versions"
+        parallel_stages = [
+            stages[0],
+            {**stages[2], "sla_hours": 24},
+            {
+                "key": "finance_any",
+                "name": "Finance",
+                "source": "group",
+                "group_id": finance.json()["id"],
+                "mode": "any",
+                "parallel_with_previous": True,
+            },
+            {
+                "key": "plant_head",
+                "name": "Plant head",
+                "source": "person",
+                "assignee_membership_id": members[email["Ashutosh"]],
+            },
+        ]
+        bad_fallback = await owner.post(
+            versions_url,
+            json={
+                "stages": [
+                    {
+                        **stages[2],
+                        "on_unresolved": "fallback_group",
+                        "fallback_group_id": oe.json()["id"],
+                    }
+                ]
+            },
+            headers=owner_h,
+        )
+        assert bad_fallback.status_code == 422, bad_fallback.text
+        new_draft = await owner.post(versions_url, json={"stages": stages}, headers=owner_h)
+        assert new_draft.status_code == 201, new_draft.text
+        draft_v = new_draft.json()
+        second = await owner.post(versions_url, json={"stages": stages}, headers=owner_h)
+        assert second.status_code == 409 and "already exists" in second.text
+        edited = await owner.put(
+            f"{versions_url}/{draft_v['id']}",
+            json={"stages": parallel_stages, "expected_updated_at": draft_v["updated_at"]},
+            headers=owner_h,
+        )
+        assert edited.status_code == 200, edited.text
+        assert edited.json()["version"] == draft_v["version"]
+        assert edited.json()["stages"][2]["parallel_with_previous"] is True
+        stale = await owner.put(
+            f"{versions_url}/{draft_v['id']}",
+            json={"stages": parallel_stages, "expected_updated_at": draft_v["updated_at"]},
+            headers=owner_h,
+        )
+        assert stale.status_code == 409 and "someone else" in stale.text.lower()
+        listed = (await owner.get(f"{prefix}/admin/configuration/workflows/contracts")).json()[0]
+        assert [v["status"] for v in listed["versions"]].count("draft") == 1
+        assert len(listed["versions"]) == 3  # default v1, published v2, this draft
+        live_id = next(v["id"] for v in listed["versions"] if v["status"] == "published")
+        assert (await owner.delete(f"{versions_url}/{live_id}", headers=owner_h)).status_code == 409
+
+        levels = (
+            await owner.post(
+                preview_url,
+                json={"stages": parallel_stages, "employee_id": "350395"},
+                headers=owner_h,
+            )
+        ).json()["steps"]
+        assert [s["level"] for s in levels] == [1, 2, 2, 3]
+        assert levels[3]["approvers"][0]["display_name"] == "Ashutosh Patel"
+
+        assert (
+            await owner.post(f"{versions_url}/{draft_v['id']}/publish", headers=owner_h)
+        ).status_code == 204
+
+        # Parallel steps open together; the route waits for both, then the named person.
+        command_two = {**command, "title": "Parallel review of unit six"}
+        idea_two = (await umang.post(f"{prefix}/ideas", json=command_two, headers=umang_h)).json()
+        idea_id = idea_two["id"]
+        assert (
+            await umang.post(f"{prefix}/ideas/{idea_id}/submit", json=command_two, headers=umang_h)
+        ).status_code == 200
+        await act(ravi, ravi_h)
+        detail = (await owner.get(f"{prefix}/ideas/{idea_id}")).json()
+        open_keys = {s["stage_key"] for s in detail["approval_stages"] if s["status"] == "pending"}
+        assert open_keys == {"oe", "finance_any"}
+        assert {s["level"] for s in detail["approval_stages"] if s["stage_key"] == "oe"} == {2}
+        assert (await act(oscar, oscar_h))["status"] == "submitted"  # Finance still open
+        assert (await act(fiona, fiona_h))["status"] == "submitted"  # Plant head next
+        pending_now = [
+            s["stage_key"]
+            for s in (await owner.get(f"{prefix}/ideas/{idea_id}")).json()["approval_stages"]
+            if s["status"] == "pending"
+        ]
+        assert pending_now == ["plant_head"]
+        assert (await act(ashu, ashu_h))["status"] == "approved"
+
+        # An approver can delegate to someone else, with a reason that both people see.
+        command_three = {**command, "title": "Delegated review of unit six"}
+        idea_three = (
+            await umang.post(f"{prefix}/ideas", json=command_three, headers=umang_h)
+        ).json()
+        idea_id = idea_three["id"]
+        assert (
+            await umang.post(
+                f"{prefix}/ideas/{idea_id}/submit", json=command_three, headers=umang_h
+            )
+        ).status_code == 200
+        await act(ravi, ravi_h)
+        oscar_task = next(
+            s
+            for s in (await oscar.get(f"{prefix}/ideas/{idea_id}")).json()["approval_stages"]
+            if s["is_actionable"]
+        )
+        delegate_url = f"{prefix}/ideas/{idea_id}/approvals/{oscar_task['id']}"
+        found = (await oscar.get(f"{delegate_url}/delegates", params={"query": "patel"})).json()
+        found_names = {p["display_name"] for p in found}
+        assert "Ravindrakumar Patel" in found_names and "Umang Prajapati" not in found_names
+        assert (
+            await fiona.get(f"{delegate_url}/delegates", params={"query": "pat"})
+        ).status_code == 403
+        reason = "The investment is above my approval limit."
+        too_short = await oscar.post(
+            f"{delegate_url}/delegate",
+            json={"membership_id": members[email["Ravindrakumar"]], "reason": "too high"},
+            headers=oscar_h,
+        )
+        assert too_short.status_code == 422
+        to_submitter = await oscar.post(
+            f"{delegate_url}/delegate",
+            json={"membership_id": members[email["Umang"]], "reason": reason},
+            headers=oscar_h,
+        )
+        assert to_submitter.status_code == 409
+        delegated = await oscar.post(
+            f"{delegate_url}/delegate",
+            json={"membership_id": members[email["Ravindrakumar"]], "reason": reason},
+            headers=oscar_h,
+        )
+        assert delegated.status_code == 200, delegated.text
+        oe_rows = [s for s in delegated.json()["approval_stages"] if s["stage_key"] == "oe"]
+        assert {(s["assignee_name"], s["status"]) for s in oe_rows} == {
+            ("Oscar Excellence", "delegated"),
+            ("Ravindrakumar Patel", "pending"),
+        }
+        assert next(s for s in oe_rows if s["status"] == "delegated")["decision_comment"] == reason
+        async with session_factory() as session, session.begin():
+            await apply_tenant_to_transaction(session, tenant_id)
+            request = await session.scalar(
+                select(EmailDelivery)
+                .where(
+                    EmailDelivery.tenant_id == tenant_id,
+                    EmailDelivery.recipient == email["Ravindrakumar"],
+                    EmailDelivery.template_key == "approval_request",
+                )
+                .order_by(EmailDelivery.created_at.desc())
+                .limit(1)
+            )
+        assert request is not None
+        sent = request.template_data
+        assert sent["delegated_by"] == "Oscar Excellence"
+        assert sent["delegation_reason"] == reason
+        ravi_task = next(
+            s
+            for s in (await ravi.get(f"{prefix}/ideas/{idea_id}")).json()["approval_stages"]
+            if s["is_actionable"]
+        )
+        back = await ravi.post(
+            f"{prefix}/ideas/{idea_id}/approvals/{ravi_task['id']}/delegate",
+            json={"membership_id": members[email["Oscar"]], "reason": "Passing this back to you."},
+            headers=ravi_h,
+        )
+        assert back.status_code == 409  # no passing it back
+        assert (await act(ravi, ravi_h))["status"] == "submitted"
+        assert (await act(fiona, fiona_h))["status"] == "submitted"
+        assert (await act(ashu, ashu_h))["status"] == "approved"
+
+        # Discarding a draft removes it; history stays.
+        scratch = await owner.post(versions_url, json={"stages": stages}, headers=owner_h)
+        assert scratch.status_code == 201, scratch.text
+        assert (
+            await owner.delete(f"{versions_url}/{scratch.json()['id']}", headers=owner_h)
+        ).status_code == 204
+        after_discard = (
+            await owner.get(f"{prefix}/admin/configuration/workflows/contracts")
+        ).json()
+        assert [v["status"] for v in after_discard[0]["versions"]] == [
+            "published",
+            "retired",
+            "retired",
+        ]
+
         # Leavers lose access only after two consecutive absences.
         without_fiona = [row for row in moved if row[0] != "400002"]
         day3 = await owner.post(

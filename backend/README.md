@@ -25,6 +25,8 @@ Configure `DEV_ADMIN_PASSWORD` in the ignored repository-root `.env`, then run f
 .venv/bin/uvicorn app.main:app --reload
 ```
 
+For approval testing, `.venv/bin/python scripts/seed_test_users.py` adds nine fake people (on `transpire.example.com`) with HR manager/HoD links, Contributor, Workspace Admin and Viewer roles, and Finance Head, OE Head and Plant Leadership approval groups. They share one password: `DEV_TEST_USER_PASSWORD`, or the default in the script. Pass `--tenant <shortname>` for another workspace.
+
 The seed is development-only and idempotent. It creates the `DEV_TENANT_SLUG` workspace and a Workspace Owner using `DEV_ADMIN_EMAIL`. Open `http://localhost:3000/sign-in`; a single active membership is selected automatically. Keep `SESSION_COOKIE_SECURE=false` locally and set it to `true` behind HTTPS in production.
 
 In the route inventory below, insert `/t/{tenant_shortname}` after `/api/v1` for every tenant-scoped route. Central sign-in, workspace selection, password-reset requests, and invitation inspection/acceptance remain global because they establish or recover tenant context securely.

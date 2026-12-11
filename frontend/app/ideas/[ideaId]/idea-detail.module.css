@@ -89,7 +89,7 @@
 .routeTable thead th { padding-block: .5rem; background: var(--panel); color: var(--muted); font-size: var(--tp-text-xs); font-weight: 700; white-space: nowrap; }
 .routeTable tbody tr:last-child > * { border-bottom: 0; }
 .routeTable tbody th { min-width: 11rem; font-weight: 650; }
-.routeTable td small { display: block; color: var(--muted); font-size: var(--tp-text-xs); overflow-wrap: anywhere; }
+.routeTable td small, .routeTable th small { display: block; color: var(--muted); font-size: var(--tp-text-xs); overflow-wrap: anywhere; }
 .routeTable td:nth-child(4) { white-space: nowrap; }
 .routeTable tr[data-status="pending"] > * { background: var(--tp-warning-soft); }
 .stepNo { display: inline-grid; width: 1.4rem; height: 1.4rem; margin-right: .5rem; border-radius: 50%; place-items: center; background: var(--panel); color: var(--muted); font-size: .72rem; font-weight: 700; vertical-align: 1px; }
@@ -104,3 +104,12 @@
   .routeTable th, .routeTable td { padding: .25rem 0; border: 0; }
   .routeTable td::before { display: block; color: var(--muted); font-size: var(--tp-text-xs); font-weight: 650; content: attr(data-label); }
 }
+.decisionChoices button[data-choice="delegate"] > svg { color: var(--blue-deep); } .decisionChoices button[data-choice="delegate"][data-selected="true"] { border-color: var(--blue); background: var(--tp-blue-soft); }
+.delegatePick { position: relative; display: grid; gap: .4rem; } .delegatePick > label { font-size: var(--tp-control-label); font-weight: 760; }
+.delegateSearch { display: flex; align-items: center; gap: .5rem; border: 1px solid var(--tp-line-strong); border-radius: .25rem; padding: 0 .65rem; background: var(--tp-surface); color: var(--muted); } .delegateSearch:focus-within { border-color: var(--blue); box-shadow: 0 0 0 3px oklch(59% .14 242 / .14); }
+.delegateSearch input { flex: 1; min-height: 2.75rem; border: 0; outline: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--tp-control-value); } .delegateSearch button { display: grid; cursor: pointer; place-items: center; border: 0; background: transparent; color: var(--muted); }
+.delegateResults { position: absolute; z-index: 6; top: 4.9rem; right: 0; left: 0; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--tp-line-strong); border-radius: .35rem; background: var(--tp-surface); box-shadow: 0 12px 28px oklch(20% .03 250 / .16); list-style: none; }
+.delegateResults button { display: grid; width: 100%; gap: .1rem; cursor: pointer; border: 0; padding: .55rem .75rem; background: transparent; color: var(--ink); font: inherit; text-align: left; } .delegateResults li + li button { border-top: 1px solid var(--tp-line-strong); } .delegateResults button:hover, .delegateResults button:focus-visible { outline: none; background: var(--paper); }
+.delegateResults strong, .delegateChosen strong { font-size: var(--tp-text-sm); } .delegateResults small, .delegateChosen small { color: var(--muted); font-size: var(--tp-text-xs); }
+.delegateHint { margin: 0; color: var(--muted); font-size: var(--tp-text-xs); }
+.delegateChosen { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border: 1px solid var(--blue); border-radius: .3rem; padding: .6rem .75rem; background: var(--tp-blue-soft); } .delegateChosen span { display: grid; min-width: 0; } .delegateChosen button { cursor: pointer; border: 0; background: transparent; color: var(--blue-deep); font: inherit; font-size: var(--tp-text-sm); font-weight: 700; }

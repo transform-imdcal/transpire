@@ -88,6 +88,9 @@ class Idea(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
     estimated_annual_saving: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
     cost_avoidance: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
     investment_required: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
+    # Contributor's own words on how the idea fits the impact areas and the estimate.
+    impact_comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    financial_comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
     # ISO 4217 code the contributor entered the estimate in.
     financial_currency: Mapped[str] = mapped_column(
         String(3), nullable=False, default="INR", server_default="INR"

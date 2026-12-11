@@ -36,15 +36,19 @@ const constant = (name) => {
   return Number(match[1]);
 };
 const FPS = constant("FPS"), LEAD = constant("LEAD"), TAIL = constant("TAIL"), FADE = constant("FADE");
+const INTRO_LEAD = constant("INTRO_LEAD"), OUTRO = constant("OUTRO"), BREAK_FRAMES = constant("BREAK_FRAMES");
+// Section cards between steps are music only and have a fixed length.
+const breaks = new Set([...dataTs.match(/export const BREAKS[^=]*= \{([\s\S]*?)\n\};/)[1].matchAll(/"([^"]+)":/g)].map((m) => m[1]));
 const scenes = [...dataTs.match(/export const SCENES = \[([\s\S]*?)\]/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
 const durations = JSON.parse(read("src/howto/vo-durations.json"));
 
 // Scene i starts after the earlier scenes, each overlapping the next by the crossfade (TransitionSeries).
-const sceneFrames = (id) => LEAD + Math.ceil(durations[id] * FPS) + TAIL;
+// Mirrors sceneFrames() in promo-video/src/howto/data.ts.
+const sceneFrames = (id) => (breaks.has(id) ? BREAK_FRAMES : (id === scenes[0] ? INTRO_LEAD : LEAD) + Math.ceil(durations[id] * FPS) + TAIL);
 const starts = {};
 let frame = 0;
 for (const id of scenes) { starts[id] = Math.round((frame / FPS) * 100) / 100; frame += sceneFrames(id) - FADE; }
-const totalFrames = frame + FADE + 60;
+const totalFrames = frame + FADE + OUTRO;
 
 // Screenshots: copy only those the guide names, with the rects it can focus on.
 const shots = JSON.parse(read("src/howto/shots.json"));
@@ -52,10 +56,17 @@ const home = {};
 for (const m of dataTs.match(/export const HOME = \{([\s\S]*?)\n\};/)[1].matchAll(/(\w+): \{ x: (\d+), y: (\d+), w: (\d+), h: (\d+) \}/g)) {
   home[m[1]] = { x: +m[2], y: +m[3], w: +m[4], h: +m[5] };
 }
-for (const name of ["home", "home-draft"]) shots[name] = { ...shots[name], rects: { ...shots[name].rects, ...home } };
+for (const name of ["home", "home-draft", "home-draft2"]) shots[name] = { ...shots[name], rects: { ...shots[name].rects, ...home } };
+// Rects the video scenes place by hand (Home, Inbox, the idea page), which the capture doesn't measure.
+for (const [name, rects] of Object.entries(JSON.parse(read("src/howto/extra-rects.json")))) {
+  shots[name] = { ...shots[name], rects: { ...shots[name].rects, ...rects } };
+}
 
 const guide = readFileSync(guideFile, "utf8");
-const used = [...new Set([...guide.matchAll(/shot: "([a-z0-9-]+)"/g)].map((m) => m[1]))];
+// Literal beats, plus the flipbook frames typing("prefix", ["01", ...]) expands to.
+const flipbooks = [...guide.matchAll(/typing\("([a-z0-9-]+)", \[([^\]]*)\]/g)]
+  .flatMap((m) => [...m[2].matchAll(/"([^"]+)"/g)].map((n) => `${m[1]}-${n[1]}`));
+const used = [...new Set([...[...guide.matchAll(/shot: "([a-z0-9-]+)"/g)].map((m) => m[1]), ...flipbooks])];
 const missing = used.filter((name) => !shots[name]);
 if (missing.length) throw new Error(`Guide names screenshots that don't exist: ${missing.join(", ")}`);
 
@@ -82,7 +93,9 @@ if (withVideo) {
   ]);
   encode(1080, 26, "video-1080.mp4");
   encode(720, 27, "video-720.mp4");
-  ffmpeg(["-ss", "4", "-i", source, "-frames:v", "1", "-vf", "scale=1280:-2", "-q:v", "4", join(outDir, "poster.jpg")]);
+  // The rendered poster (title card, no captions) when there is one; otherwise a frame of the intro.
+  const poster = join(promo, "out/how-to-submit-idea-poster.png");
+  ffmpeg([...(existsSync(poster) ? ["-i", poster] : ["-ss", "4", "-i", source, "-frames:v", "1"]), "-vf", "scale=1280:-2", "-q:v", "4", join(outDir, "poster.jpg")]);
   for (const file of readdirSync(outDir).filter((f) => !f.startsWith("shots"))) {
     console.log(`${file}: ${(readFileSync(join(outDir, file)).length / 1e6).toFixed(1)} MB`);
   }

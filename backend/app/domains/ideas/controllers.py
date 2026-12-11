@@ -35,6 +35,7 @@ from app.domains.ideas.approval_routing import (
     collapse_steps,
     complete_task,
     instantiate_round,
+    stage_levels,
 )
 from app.domains.ideas.charter_defaults import default_oe_lead
 from app.domains.ideas.comments import unanswered_for
@@ -162,6 +163,8 @@ def _editable_record(idea: Idea, correction_reason: str | None = None) -> Editab
         cost_avoidance=idea.cost_avoidance,
         investment_required=idea.investment_required,
         financial_currency=idea.financial_currency,
+        impact_comment=idea.impact_comment,
+        financial_comment=idea.financial_comment,
     )
 
 
@@ -596,6 +599,8 @@ def bank_entry_fields(
         "target_uom": idea.target_uom if operational else None,
         "problem_statement": idea.problem_statement if full else None,
         "business_case": idea.business_case if full else None,
+        "impact_comment": idea.impact_comment if full else None,
+        "financial_comment": idea.financial_comment if money else None,
         "estimated_annual_saving": idea.estimated_annual_saving if money else None,
         "cost_avoidance": idea.cost_avoidance if money else None,
         "investment_required": idea.investment_required if money else None,
@@ -655,6 +660,17 @@ async def list_idea_bank(tenant_id: uuid.UUID, session: AsyncSession) -> list[Id
         ]
 
 
+async def _idea_stage_levels(session: AsyncSession, idea: Idea) -> list[int]:
+    if idea.workflow_version_id is None:
+        return []
+    version = await session.get(WorkflowVersion, idea.workflow_version_id)
+    return stage_levels(version.stages) if version else []
+
+
+def _level_of(levels: list[int], stage_order: int) -> int:
+    return levels[stage_order - 1] if 0 < stage_order <= len(levels) else stage_order
+
+
 async def get_idea_summary(
     tenant_id: uuid.UUID,
     user_id: uuid.UUID,
@@ -683,6 +699,7 @@ async def get_idea_summary(
         manager = can_manage_idea(idea, stages, user_id, roles)
         if not manager and idea.status not in BANK_STATUSES:
             raise IdeaAccessError
+        levels = await _idea_stage_levels(session, idea)
         visibility = (
             BankVisibility.everything()
             if manager
@@ -745,6 +762,7 @@ async def get_idea_summary(
                     status=status,
                     round_number=stage.round_number,
                     stage_order=stage.stage_order,
+                    level=_level_of(levels, stage.stage_order),
                 )
                 for stage, status in collapse_steps(stages)
             ]
@@ -861,6 +879,8 @@ async def get_catalog(
                         else None,
                         sla_hours=int(stage.get("sla_hours", 48)),
                         required=bool(stage.get("required", True)),
+                        parallel_with_previous=index > 0
+                        and bool(stage.get("parallel_with_previous")),
                     )
                     for index, stage in enumerate(version.stages)
                 ],
@@ -1114,6 +1134,7 @@ async def get_idea_detail(
         # manage the idea. Everyone else reads the policy-filtered summary (get_idea_summary).
         if not can_manage_idea(idea, stages, user_id, roles):
             raise IdeaAccessError
+        levels = await _idea_stage_levels(session, idea)
         charter = await session.scalar(
             select(ProjectCharter).where(
                 ProjectCharter.tenant_id == tenant_id,
@@ -1163,6 +1184,8 @@ async def get_idea_detail(
             cost_avoidance=idea.cost_avoidance,
             investment_required=idea.investment_required,
             financial_currency=idea.financial_currency,
+            impact_comment=idea.impact_comment,
+            financial_comment=idea.financial_comment,
             estimated_annual_saving_usd=_as_usd(
                 idea.estimated_annual_saving, idea.usd_exchange_rate, idea.financial_currency
             ),
@@ -1179,6 +1202,7 @@ async def get_idea_detail(
                     id=stage.id,
                     round_number=stage.round_number,
                     stage_order=stage.stage_order,
+                    level=_level_of(levels, stage.stage_order),
                     stage_key=stage.stage_key,
                     stage_name=stage.stage_name,
                     assignee_name=stage.assignee_name,

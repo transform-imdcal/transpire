@@ -1,5 +1,5 @@
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 
@@ -43,6 +43,7 @@ from app.domains.ideas.controllers import (
     withdraw_join_request,
 )
 from app.domains.ideas.dashboard import Dashboard, DashboardFilterError, get_dashboard
+from app.domains.ideas.delegation import delegate_approval, search_delegates
 from app.domains.ideas.endorsements import (
     EndorsementAccessError,
     EndorsementNotFoundError,
@@ -60,6 +61,8 @@ from app.domains.ideas.leaderboard import IdeaType as LeaderboardIdeaType
 from app.domains.ideas.leaderboard import Leaderboard, Quarter, get_leaderboard
 from app.domains.ideas.schemas import (
     ApprovalDecisionCommand,
+    DelegateApprovalCommand,
+    DelegateCandidate,
     EditableIdeaRecord,
     ExchangeRateRecord,
     HomeWorkspaceSummary,
@@ -363,6 +366,54 @@ async def read_idea_detail(
         raise HTTPException(
             status_code=403, detail="You do not have access to this idea."
         ) from error
+
+
+@router.get("/{idea_id}/approvals/{stage_id}/delegates", response_model=list[DelegateCandidate])
+async def get_delegates(
+    idea_id: uuid.UUID,
+    stage_id: uuid.UUID,
+    identity: ContributorIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+    query: Annotated[str, Query(max_length=120)] = "",
+) -> list[DelegateCandidate]:
+    """People the assigned approver can delegate this task to."""
+    try:
+        return await search_delegates(
+            tenant.tenant_id, identity.user.id, idea_id, stage_id, query, session
+        )
+    except IdeaNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Approval item not found.") from error
+    except IdeaAccessError as error:
+        raise HTTPException(
+            status_code=403, detail="This approval item is assigned to another person."
+        ) from error
+    except IdeaValidationError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/{idea_id}/approvals/{stage_id}/delegate", response_model=IdeaDetailRecord)
+async def post_delegate(
+    idea_id: uuid.UUID,
+    stage_id: uuid.UUID,
+    command: DelegateApprovalCommand,
+    identity: ContributorIdentity,
+    tenant: TenantDependency,
+    settings: SettingsDependency,
+    session: SessionDependency,
+) -> IdeaDetailRecord:
+    try:
+        return await delegate_approval(
+            tenant.tenant_id, identity.user.id, idea_id, stage_id, command, settings, session
+        )
+    except IdeaNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Approval item not found.") from error
+    except IdeaAccessError as error:
+        raise HTTPException(
+            status_code=403, detail="This approval item is assigned to another person."
+        ) from error
+    except IdeaValidationError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 @router.post("/{idea_id}/approvals/{stage_id}", response_model=IdeaDetailRecord)

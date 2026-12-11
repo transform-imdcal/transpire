@@ -27,7 +27,7 @@ export type IdeaSummaryRecord = {
   contributor: string | null; subcategory: string | null; process_area: string | null; impacts: string[] | null;
   current_state: string | null; baseline_uom: string | null; target_state: string | null; target_uom: string | null;
   problem_statement: string | null; business_case: string | null;
-  estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; financial_currency?: string;
+  estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; financial_currency?: string; impact_comment?: string | null; financial_comment?: string | null;
   site: string | null; department: string | null; approval_journey: JourneyStage[];
   charter_available: boolean; charter_submitted: boolean; can_manage: boolean; can_view_documents?: boolean; project_id?: string | null;
   team: string[]; people?: Array<{ user_id: string | null; name: string; role: "owner" | "member"; photo_version: number | null }>; join_state: JoinState; join_requests: JoinRequest[];
@@ -36,7 +36,7 @@ export type IdeaSummaryRecord = {
   decision?: Decision | null; decided_at?: string | null; decided_by?: string | null; decided_stage?: string | null; project_status?: string | null;
 };
 
-export const impactLabels: Record<string, string> = { safety: "Safety", quality: "Quality", delivery: "Delivery / OTIF", cost: "Cost", productivity: "Productivity / People" };
+export const impactLabels: Record<string, string> = { safety: "Safety", quality: "Quality", delivery: "Delivery / OTIF", cost: "Cost", productivity: "People Productivity" };
 const hiddenCopy = "Hidden by your workspace's sharing policy";
 
 /**
@@ -88,6 +88,8 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
   const anyHidden = !idea.shows_operational || !idea.shows_narrative || !idea.shows_contributor || !idea.shows_financials;
   const saving = Number(idea.estimated_annual_saving || 0);
   const investment = Number(idea.investment_required || 0);
+  // Same yearly benefit the submission form uses for payback: saving plus cost avoidance.
+  const benefit = saving + Number(idea.cost_avoidance || 0);
 
   return <AdminShell
     session={session}
@@ -113,7 +115,7 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
     {idea.shows_financials ? (saving || investment || idea.cost_avoidance ? <section className={styles.values} aria-label="Value case">
       {saving ? <Value icon={<Banknote size={16} />} label="Annual saving" value={compactCurrency(saving, idea.financial_currency)} note={idea.cost_avoidance ? `Plus ${compactCurrency(Number(idea.cost_avoidance), idea.financial_currency)} cost avoidance` : "Estimated at submission"} /> : null}
       {investment ? <Value icon={<Banknote size={16} />} label="Investment" value={compactCurrency(investment, idea.financial_currency)} /> : null}
-      {saving && investment ? <Value icon={<Timer size={16} />} label="Payback" value={`${(investment / (saving / 12)).toFixed(1)} months`} /> : null}
+      {benefit && investment ? <Value icon={<Timer size={16} />} label="Payback" value={`${(investment / (benefit / 12)).toFixed(1)} months`} /> : null}
     </section> : null) : <Hidden what="Financial estimates" />}
 
     <section className={styles.caseSection} aria-label="The case">
@@ -135,6 +137,8 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
       <h2 id="summary-details">Details</h2>
       <dl>
         <Fact label="Impact">{idea.shows_operational ? (idea.impacts?.length ? idea.impacts.map((impact) => impactLabels[impact] ?? impact).join(", ") : "Not provided") : null}</Fact>
+        {idea.impact_comment ? <Fact label="Impact comments">{idea.impact_comment}</Fact> : null}
+        {idea.financial_comment ? <Fact label="Financial comments">{idea.financial_comment}</Fact> : null}
         <Fact label="Category">{idea.category ?? "Unclassified"}</Fact>
         <Fact label="Subcategory">{idea.shows_operational ? idea.subcategory ?? "Not provided" : null}</Fact>
         <Fact label="Site">{idea.shows_operational ? idea.site ?? "Not provided" : null}</Fact>
@@ -151,12 +155,12 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
   </AdminShell>;
 }
 
-/** Problem, proposed solution and expected result, as rows an approver can tell apart at a glance. */
+/** Problem, proposed improvement actions and expected result, as rows an approver can tell apart at a glance. */
 export function caseRows(idea: IdeaSummaryRecord) {
   const result = idea.current_state || idea.target_state ? `${measure(idea.current_state, idea.baseline_uom) || "Not set"} → ${measure(idea.target_state, idea.target_uom) || "Not set"}` : "Not provided.";
   return [
     { label: "Problem", question: "What happens today", content: idea.shows_narrative ? idea.problem_statement || "Not provided." : <Hidden what="The problem statement" inline /> },
-    { label: "Proposed solution", question: "What will change", content: idea.shows_narrative ? idea.business_case || "Not provided." : <Hidden what="The proposed solution" inline /> },
+    { label: "Proposed improvement actions", question: "What will change", content: idea.shows_narrative ? idea.business_case || "Not provided." : <Hidden what="The proposed improvement actions" inline /> },
     { label: "Expected result", question: "Measure before → after", content: idea.shows_operational ? result : <Hidden what="The measure" inline /> },
   ];
 }

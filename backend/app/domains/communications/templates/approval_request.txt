@@ -1,7 +1,11 @@
 An idea needs your decision.
 
-Hi {{ recipient_name.split(' ')[0] }}, {{ submitter_name }} submitted an idea and it has reached the {{ stage_name }} step, which is yours.
+{% if delegated_by is defined %}Hi {{ recipient_name.split(' ')[0] }}, {{ delegated_by }} has passed their {{ stage_name }} decision on an idea from {{ submitter_name }} to you.
 
+Delegated by: {{ delegated_by }}
+Their reason: {{ delegation_reason }}
+{% else %}Hi {{ recipient_name.split(' ')[0] }}, {{ submitter_name }} submitted an idea and it has reached the {{ stage_name }} step, which is yours.
+{% endif %}
 {{ action_label }}: {{ action_url }}
 {% if secondary_url is defined %}{{ secondary_label }}: {{ secondary_url }}{% endif %}
 
