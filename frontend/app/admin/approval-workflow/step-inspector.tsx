@@ -1,24 +1,40 @@
 "use client";
 
-import { ArrowDown, ArrowUp, GitBranch, Trash2, UsersRound } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, GitBranch, Search, Trash2, UserRound, UsersRound, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { SelectField } from "@/components/ui/select-field";
 import { TenantLink as Link } from "@/components/app/tenant-link";
-import { type BuilderStage, type GroupOption, type NotifyKind, type Relationship, type StageMode, type UnresolvedRule, modeLabels, notifyLabels, relationshipLabels, stageProblems, unresolvedLabels } from "./builder-types";
+import { apiRequest } from "@/lib/api";
+import { type Assignee, type BuilderStage, type GroupOption, type NotifyKind, type Relationship, type StageMode, type StageSource, type UnresolvedRule, modeLabels, notifyLabels, relationshipLabels, stageProblems, unresolvedLabels } from "./builder-types";
 import styles from "./builder.module.css";
+
+export type StepPlacement = {
+  label: string;
+  /** Steps in this step's level, including it; above 1 means it runs in parallel. */
+  levelSize: number;
+  /** Can be moved earlier / later (within its parallel row, or as a whole step). */
+  canMoveBack: boolean;
+  canMoveForward: boolean;
+  /** Can join the step before it (not the first step). */
+  canRunInParallel: boolean;
+  count: number;
+};
 
 type InspectorProps = {
   stage: BuilderStage;
-  index: number;
-  count: number;
+  placement: StepPlacement;
   groups: GroupOption[];
   readOnly: boolean;
   onChange: (stage: BuilderStage) => void;
   onMove: (direction: -1 | 1) => void;
+  onToggleParallel: (parallel: boolean) => void;
   onRemove: () => void;
 };
 
 /** The few settings a step can have. Deliberately small: type, who, mode, timing, fallback. */
-export function StepInspector({ stage, index, count, groups, readOnly, onChange, onMove, onRemove }: InspectorProps) {
+export function StepInspector({ stage, placement, groups, readOnly, onChange, onMove, onToggleParallel, onRemove }: InspectorProps) {
+  const { label, levelSize, canMoveBack, canMoveForward, canRunInParallel, count } = placement;
+  const inRow = levelSize > 1;
   const set = (patch: Partial<BuilderStage>) => onChange({ ...stage, ...patch });
   const activeGroups = groups.filter((group) => group.is_active);
   const approvalGroups = activeGroups.filter((group) => group.purpose === "approval");
@@ -26,19 +42,21 @@ export function StepInspector({ stage, index, count, groups, readOnly, onChange,
   const groupOptions = [{ value: "", label: "Choose a group", description: "Approval groups only" }, ...approvalGroups.map((group) => ({ value: group.id, label: group.name, description: describe(group) }))];
   const notifyGroupOptions = [{ value: "", label: "Choose a group", description: "Any active user group" }, ...activeGroups.map((group) => ({ value: group.id, label: group.name, description: `${group.purpose === "approval" ? "Approval" : "Notification"} · ${describe(group)}` }))];
   const problems = stageProblems(stage);
-  const switchSource = (source: "dynamic" | "group") => {
+  const switchSource = (source: StageSource) => {
     if (source === stage.source) return;
     set(source === "dynamic"
-      ? { source, relationship: "reporting_manager", group_id: null, assignee_membership_id: null, name: stage.name || "Reporting manager" }
-      : { source, relationship: null, assignee_membership_id: null });
+      ? { source, relationship: "reporting_manager", group_id: null, assignee_membership_id: null, assignee_name: null, mode: "any", name: stage.name || "Reporting manager" }
+      : source === "group"
+        ? { source, relationship: null, assignee_membership_id: null, assignee_name: null }
+        : { source, relationship: null, group_id: null, mode: "any" });
   };
 
-  return <div className={styles.inspector} aria-label={`Settings for step ${index + 1}`}>
+  return <div className={styles.inspector} aria-label={`Settings for step ${label}`}>
     <header className={styles.inspectorHead}>
-      <div><small>Step {index + 1} of {count}</small><h2>{stage.name.trim() || "Untitled step"}</h2></div>
+      <div><small>Step {label}{inRow ? ` · runs with ${levelSize - 1} other${levelSize > 2 ? "s" : ""}` : ""}</small><h2>{stage.name.trim() || "Untitled step"}</h2></div>
       {readOnly ? null : <div className={styles.inspectorTools}>
-        <button type="button" onClick={() => onMove(-1)} disabled={index === 0} aria-label="Move step up"><ArrowUp size={15} aria-hidden="true" /></button>
-        <button type="button" onClick={() => onMove(1)} disabled={index === count - 1} aria-label="Move step down"><ArrowDown size={15} aria-hidden="true" /></button>
+        <button type="button" onClick={() => onMove(-1)} disabled={!canMoveBack} aria-label={inRow ? "Move step left" : "Move step up"} title={inRow ? "Move left in the parallel row" : "Move up"}>{inRow ? <ArrowLeft size={15} aria-hidden="true" /> : <ArrowUp size={15} aria-hidden="true" />}</button>
+        <button type="button" onClick={() => onMove(1)} disabled={!canMoveForward} aria-label={inRow ? "Move step right" : "Move step down"} title={inRow ? "Move right in the parallel row" : "Move down"}>{inRow ? <ArrowRight size={15} aria-hidden="true" /> : <ArrowDown size={15} aria-hidden="true" />}</button>
         <button type="button" data-tone="danger" onClick={onRemove} disabled={count === 1} aria-label="Remove step"><Trash2 size={15} aria-hidden="true" /></button>
       </div>}
     </header>
@@ -52,10 +70,14 @@ export function StepInspector({ stage, index, count, groups, readOnly, onChange,
         <span className={styles.settingLabel}>Approver type</span>
         <div className={styles.segmented} role="radiogroup" aria-label="Approver type">
           <button type="button" role="radio" aria-checked={stage.source === "dynamic"} onClick={() => switchSource("dynamic")}><GitBranch size={15} aria-hidden="true" />Dynamic</button>
-          <button type="button" role="radio" aria-checked={stage.source === "group"} onClick={() => switchSource("group")}><UsersRound size={15} aria-hidden="true" />Fixed</button>
+          <button type="button" role="radio" aria-checked={stage.source === "group"} onClick={() => switchSource("group")}><UsersRound size={15} aria-hidden="true" />Group</button>
+          <button type="button" role="radio" aria-checked={stage.source === "person"} onClick={() => switchSource("person")}><UserRound size={15} aria-hidden="true" />Person</button>
         </div>
-        {stage.source === "person" ? <p className={styles.hint}>This step names one person ({stage.assignee_name ?? "from an older workflow"}). Switch it to Dynamic or Fixed to use the new routing.</p> : null}
       </div>
+
+      {stage.source === "person" ? <PersonPicker stage={stage} disabled={readOnly} onPick={(person) => set(person
+        ? { assignee_membership_id: person.membership_id, assignee_name: person.display_name, name: stage.name || `${person.display_name} approval` }
+        : { assignee_membership_id: null, assignee_name: null })} /> : null}
 
       {stage.source === "dynamic" ? <div className={styles.setting}>
         <span className={styles.settingLabel}>Approver, from the HR file</span>
@@ -101,12 +123,58 @@ export function StepInspector({ stage, index, count, groups, readOnly, onChange,
         {stage.notify_kind !== "none" ? <p className={styles.hint}>When this step starts they get the idea by email and can comment. Comments don&apos;t block the decision, but the approver confirms before deciding if any are unanswered.</p> : null}
       </div>
 
+      {canRunInParallel || inRow ? <label className={styles.toggle}>
+        <input type="checkbox" checked={inRow} onChange={(event) => onToggleParallel(event.target.checked)} />
+        <span><strong>Run at the same time as the step before</strong><small>{inRow ? "Unticking moves this step into its own row, after the others." : "Both are asked together; the route moves on once every step in the row has approved."}</small></span>
+      </label> : null}
+
       <label className={styles.toggle}>
         <input type="checkbox" checked={stage.skip_if_same_as_previous} onChange={(event) => set({ skip_if_same_as_previous: event.target.checked })} />
-        <span><strong>Skip if it is the same approver as the previous step</strong><small>Avoids asking the same person twice, e.g. when the reporting manager is also the HoD.</small></span>
+        <span><strong>Skip if it is the same approver as the step before</strong><small>Avoids asking the same person twice, e.g. when the reporting manager is also the HoD.</small></span>
       </label>
     </fieldset>
     {problems.length ? <ul className={styles.problems}>{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul> : null}
+  </div>;
+}
+
+/** Search workspace members and invitees by name or email. */
+function PersonPicker({ stage, disabled, onPick }: { stage: BuilderStage; disabled: boolean; onPick: (person: Assignee | null) => void }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<Assignee[]>([]);
+  const [state, setState] = useState<"idle" | "searching" | "done" | "error">("idle");
+
+  useEffect(() => {
+    const term = query.trim();
+    if (term.length < 2) return;
+    const timer = window.setTimeout(async () => {
+      setState("searching");
+      try {
+        const response = await apiRequest(`/admin/configuration/workflows/assignees?query=${encodeURIComponent(term)}`);
+        if (!response.ok) { setState("error"); return; }
+        setResults((await response.json() as Assignee[]).slice(0, 8));
+        setState("done");
+      } catch { setState("error"); }
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const short = query.trim().length < 2;
+  return <div className={styles.setting}>
+    <span className={styles.settingLabel}>Approver</span>
+    {stage.assignee_membership_id ? <div className={styles.chosen}>
+      <span><strong>{stage.assignee_name ?? "Chosen person"}</strong><small>Approves this step whatever the submitter&apos;s department</small></span>
+      {disabled ? null : <button type="button" className={styles.linkButton} onClick={() => onPick(null)} aria-label="Change person">Change</button>}
+    </div> : <div className={styles.personPick}>
+      <div className={styles.searchBox}>
+        <Search size={15} aria-hidden="true" />
+        <input aria-label="Search people" value={query} placeholder="Name or email" autoComplete="off" disabled={disabled} onChange={(event) => setQuery(event.target.value)} />
+        {query ? <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X size={14} aria-hidden="true" /></button> : null}
+      </div>
+      {!short && results.length && state !== "error" ? <ul className={styles.results} role="listbox" aria-label="Matching people">{results.map((person) => <li key={person.membership_id}><button type="button" role="option" aria-selected={false} onClick={() => { onPick(person); setQuery(""); setResults([]); }}>
+        <strong>{person.display_name}</strong><small>{person.email}{person.status === "pending" ? " · Invited, not signed in yet" : ""}</small>
+      </button></li>)}</ul> : null}
+    </div>}
+    {stage.assignee_membership_id ? null : <p className={styles.hint} aria-live="polite">{state === "error" ? "People search is unavailable. Check the connection, then try again." : !short && state === "done" && !results.length ? "No one found. Only workspace members and invited people can approve; invite them from the HR directory first." : "Workspace members and invited people."}</p>}
   </div>;
 }
 

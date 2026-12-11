@@ -55,6 +55,7 @@ type ApprovalStage = {
   assignee_status: "active" | "pending" | null;
   sla_hours: number;
   required: boolean;
+  parallel_with_previous?: boolean;
 };
 type ApprovalContract = {
   id: string;
@@ -79,7 +80,7 @@ type EditableIdea = {
   idea_type: "kaizen" | "project"; project_category: string | null; project_subtype: string | null;
   site_id: string | null; department_id: string | null; category_id: string | null; subcategory_id: string | null;
   title: string; problem_statement: string; business_case: string; current_state: string; baseline_uom: string; target_state: string; target_uom: string; target_completion_date: string | null;
-  impacts: string[]; estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; financial_currency?: string;
+  impacts: string[]; estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; financial_currency?: string; impact_comment?: string; financial_comment?: string;
 };
 type FormState = {
   idea_type: "kaizen" | "project";
@@ -102,6 +103,8 @@ type FormState = {
   cost_avoidance: string;
   investment_required: string;
   financial_currency: string;
+  impact_comment: string;
+  financial_comment: string;
 };
 
 const emptyCatalog: Catalog = {
@@ -133,13 +136,15 @@ const initialForm: FormState = {
   cost_avoidance: "",
   investment_required: "",
   financial_currency: "INR",
+  impact_comment: "",
+  financial_comment: "",
 };
 const impacts = [
-  { key: "safety", label: "S", name: "Safety", description: "Risk, ergonomics, and safe work" },
+  { key: "safety", label: "S", name: "Safety", description: "Risk, ergonomics, safe work, environment, and sustainability" },
   { key: "quality", label: "Q", name: "Quality", description: "Defects, compliance, and consistency" },
   { key: "delivery", label: "D", name: "Delivery", description: "Lead time, flow, and reliability" },
   { key: "cost", label: "C", name: "Cost", description: "Waste, spend, and avoidable loss" },
-  { key: "productivity", label: "P", name: "Productivity", description: "Capacity, effort, and output" },
+  { key: "productivity", label: "P", name: "People Productivity", description: "Resources, standardization, capabilities, and loss" },
 ];
 const projectSubtypes: Record<string, string[]> = {
   "Lean Six Sigma": ["White Belt", "Yellow Belt", "Green Belt"],
@@ -161,7 +166,7 @@ const currencies = [
 const symbolFor = (code: string) => currencies.find((item) => item.code === code)?.symbol ?? code;
 const stepCopy = [
   { label: "Type & category", short: "What kind of idea" },
-  { label: "Idea details", short: "Problem and solution" },
+  { label: "Idea details", short: "Problem and actions" },
   { label: "Impact", short: "Value it adds" },
   { label: "Review & submit", short: "Check and send" },
 ];
@@ -636,7 +641,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
               </Field>
             </FormSection>
 
-            <FormSection icon={<FileText size={18} />} title="Problem and solution" required>
+            <FormSection icon={<FileText size={18} />} title="Problem and proposed improvement actions" required>
               <aside className={styles.fiveWOneH}>
                 <div><Sparkles size={18} /><p><strong>Tip: cover what, when, where, who, which and how</strong></p></div>
                 <ul>
@@ -652,7 +657,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                 <Field label="Problem statement" hint="What happens today?" example="e.g. Operators wait 18–25 minutes for tooling at every weekly changeover." required invalid={Boolean(fieldErrors.problem_statement)} count={`${form.problem_statement.length} / 600`}>
                   <textarea id="problem-statement" aria-invalid={Boolean(fieldErrors.problem_statement)} rows={8} value={form.problem_statement} maxLength={600} placeholder="What is happening, where, how often, and with what effect?" onChange={(event) => update("problem_statement", event.target.value)} />
                 </Field>
-                <Field label="Proposed improvement" hint="What should change, and why is it worth it?" required invalid={Boolean(fieldErrors.business_case)} count={`${form.business_case.length} / 600`}>
+                <Field label="Proposed improvement actions" hint="What should change, and why is it worth it?" required invalid={Boolean(fieldErrors.business_case)} count={`${form.business_case.length} / 600`}>
                   <textarea id="business-case" aria-invalid={Boolean(fieldErrors.business_case)} rows={8} value={form.business_case} maxLength={600} placeholder="What should change, why is it worthwhile, and how might success be demonstrated?" onChange={(event) => update("business_case", event.target.value)} />
                 </Field>
               </div>
@@ -694,6 +699,9 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                   );
                 })}
               </fieldset>
+              <Field label="Comments" hint="How does your idea improve the areas you picked?" count={`${form.impact_comment.length} / 500`}>
+                <textarea id="impact-comment" data-tour="impact-comment" rows={3} value={form.impact_comment} maxLength={500} placeholder="e.g. Fewer late reports means fewer SLA deviations and faster batch release." onChange={(event) => update("impact_comment", event.target.value)} />
+              </Field>
             </FormSection>
 
             <FormSection icon={<WalletCards size={18} />} title="Financial estimate (leave blank if unknown)">
@@ -723,6 +731,9 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                 {payback === null ? <CircleDollarSign size={20} /> : <CheckCircle2 size={20} />}
                 <div><span>Indicative payback</span><strong>{payback === null ? "Add investment and a saving to calculate" : `${payback.toFixed(1)} months`}</strong></div>
               </div>
+              <Field label="Comments" hint="How did you arrive at these figures?" count={`${form.financial_comment.length} / 500`}>
+                <textarea id="financial-comment" data-tour="financial-comment" rows={3} value={form.financial_comment} maxLength={500} placeholder="e.g. Saving from fewer repeat tests; investment is the backup instrument." onChange={(event) => update("financial_comment", event.target.value)} />
+              </Field>
             </FormSection>
 
             <FormSection icon={<Paperclip size={18} />} title="Supporting documents (photos, calculations, reports)">
@@ -758,7 +769,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
               <div className={styles.reviewTitle}><span>Idea title</span><strong>{form.title}</strong>{draft ? <small>{draft.reference}</small> : null}</div>
               <div className={styles.reviewNarrative}>
                 <ReviewFact label="Problem statement" value={form.problem_statement} />
-                <ReviewFact label="Proposed improvement" value={form.business_case} />
+                <ReviewFact label="Proposed improvement actions" value={form.business_case} />
               </div>
               <div className={styles.reviewGrid}>
                 <ReviewFact label="Current state" value={[form.current_state, form.baseline_uom].filter(Boolean).join(" · ") || "Not provided"} />
@@ -774,6 +785,10 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                 <ReviewFact label="Investment required" value={formatCurrency(form.investment_required, currencyCode)} meta={asUsd(form.investment_required) ?? undefined} />
                 <ReviewFact label="Indicative payback" value={payback === null ? "Not calculated" : `${payback.toFixed(1)} months`} />
               </div>
+              {form.impact_comment.trim() || form.financial_comment.trim() ? <div className={styles.reviewGrid}>
+                {form.impact_comment.trim() ? <ReviewFact label="Impact comments" value={form.impact_comment} /> : null}
+                {form.financial_comment.trim() ? <ReviewFact label="Financial comments" value={form.financial_comment} /> : null}
+              </div> : null}
             </ReviewGroup>
 
             {draft ? <ReviewGroup title="Supporting documents" onEdit={() => goToStep(3)}>
@@ -786,10 +801,10 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                 <div className={styles.workflowHeader}>
                   <div><Route size={20} /><p><strong>{catalog.approval_contract.name}</strong>{catalog.approval_contract.description ? <span>{catalog.approval_contract.description}</span> : null}</p></div>
                   <ol className={styles.workflow}>
-                    {catalog.approval_contract.stages.map((stage, index) => (
+                    {catalog.approval_contract.stages.map((stage, index, all) => (
                       <li key={stage.key}>
-                        <span className={styles.stageNumber}>{index + 1}</span>
-                        <div><strong>{stage.name}</strong><p>{stage.assignee_name ?? titleCase(stage.approver_role)}</p>{stage.assignee_email ? <small>{stage.assignee_email}</small> : null}</div>
+                        <span className={styles.stageNumber}>{all.slice(0, index + 1).filter((item, position) => position === 0 || !item.parallel_with_previous).length}</span>
+                        <div><strong>{stage.name}</strong><p>{stage.assignee_name ?? titleCase(stage.approver_role)}{stage.parallel_with_previous ? " · at the same time as the step before" : ""}</p>{stage.assignee_email ? <small>{stage.assignee_email}</small> : null}</div>
                         <div className={styles.stageMeta}><span data-status={stage.assignee_status ?? "role"}>{stage.assignee_status ? titleCase(stage.assignee_status) : "Role based"}</span><small><Clock3 size={13} />{formatSla(stage.sla_hours)}</small></div>
                       </li>
                     ))}
@@ -888,5 +903,7 @@ function toFormState(idea: EditableIdea): FormState {
     cost_avoidance: idea.cost_avoidance === null ? "" : String(idea.cost_avoidance),
     investment_required: idea.investment_required === null ? "" : String(idea.investment_required),
     financial_currency: idea.financial_currency || "INR",
+    impact_comment: idea.impact_comment ?? "",
+    financial_comment: idea.financial_comment ?? "",
   };
 }

@@ -47,7 +47,7 @@ IMPACTS = (
     ("quality", "Quality"),
     ("delivery", "Delivery"),
     ("cost", "Cost"),
-    ("productivity", "Productivity"),
+    ("productivity", "People Productivity"),
 )
 
 

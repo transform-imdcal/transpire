@@ -3,7 +3,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 IdeaType = Literal["kaizen", "project"]
 ImpactType = Literal["safety", "quality", "delivery", "cost", "productivity"]
@@ -38,6 +38,8 @@ class IdeaUpsertCommand(BaseModel):
     cost_avoidance: Decimal | None = Field(default=None, ge=0)
     investment_required: Decimal | None = Field(default=None, ge=0)
     financial_currency: Currency = "INR"
+    impact_comment: str = Field(default="", max_length=500)
+    financial_comment: str = Field(default="", max_length=500)
 
     @model_validator(mode="after")
     def project_fields_match_type(self) -> "IdeaUpsertCommand":
@@ -93,6 +95,8 @@ class IdeaBankEntry(BaseModel):
     estimated_annual_saving: Decimal | None = None
     cost_avoidance: Decimal | None = None
     investment_required: Decimal | None = None
+    impact_comment: str | None = None
+    financial_comment: str | None = None
     financial_currency: str = "INR"
     estimated_annual_saving_usd: Decimal | None = None
     cost_avoidance_usd: Decimal | None = None
@@ -128,6 +132,8 @@ class IdeaJourneyStage(BaseModel):
     status: str
     round_number: int
     stage_order: int
+    # Steps with the same level run at the same time (parallel steps).
+    level: int | None = None
 
 
 class TeamPerson(BaseModel):
@@ -215,6 +221,7 @@ class ApprovalStagePreview(BaseModel):
     assignee_status: Literal["active", "pending"] | None = None
     sla_hours: int
     required: bool
+    parallel_with_previous: bool = False
 
 
 class ApprovalContractPreview(BaseModel):
@@ -242,6 +249,7 @@ class ApprovalStageRecord(BaseModel):
     id: uuid.UUID
     round_number: int
     stage_order: int
+    level: int | None = None
     stage_key: str
     stage_name: str
     assignee_name: str | None
@@ -421,6 +429,8 @@ class IdeaDetailRecord(BaseModel):
     cost_avoidance: Decimal | None
     investment_required: Decimal | None
     financial_currency: str = "INR"
+    impact_comment: str = ""
+    financial_comment: str = ""
     estimated_annual_saving_usd: Decimal | None
     cost_avoidance_usd: Decimal | None
     investment_required_usd: Decimal | None
@@ -433,6 +443,27 @@ class IdeaDetailRecord(BaseModel):
     project_id: uuid.UUID | None = None
     can_edit_idea: bool
     correction_reason: str | None
+
+
+class DelegateApprovalCommand(BaseModel):
+    """Hand a pending approval to someone else, e.g. when it needs a more senior decision."""
+
+    membership_id: uuid.UUID
+    reason: str = Field(max_length=1000)
+
+    @field_validator("reason")
+    @classmethod
+    def reason_is_meaningful(cls, value: str) -> str:
+        if len(value.strip()) < 10:
+            raise ValueError("Explain why you are delegating (at least 10 characters).")
+        return value.strip()
+
+
+class DelegateCandidate(BaseModel):
+    membership_id: uuid.UUID
+    display_name: str
+    email: str
+    status: Literal["active", "pending"]
 
 
 class ApprovalDecisionCommand(BaseModel):

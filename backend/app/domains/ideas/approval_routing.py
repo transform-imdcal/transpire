@@ -5,7 +5,9 @@ uses the latest HR directory and approver groups. Placeholder rows are still wri
 submission so the idea's journey can be shown in advance; they are re-resolved on activation.
 
 One ``IdeaApprovalStage`` row is one approver's task. Rows sharing ``stage_order`` form one
-step. ``completion`` is ``any`` (first approval closes the step) or ``all``; ``sequence``
+step. Steps marked ``parallel_with_previous`` share a *level* with the step before them: a
+level opens all its steps at once and the route moves on when every one of them is done.
+``completion`` is ``any`` (first approval closes the step) or ``all``; ``sequence``
 orders approvers in an "all in sequence" step and is 0 everywhere else.
 """
 
@@ -13,7 +15,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.configuration.models import ApproverGroup, WorkflowVersion
@@ -33,6 +35,36 @@ MODE_LABELS = {
     "all_sequential": "All, in sequence",
     "all_parallel": "All, in parallel",
 }
+
+
+def stage_levels(stages: list[dict[str, object]]) -> list[int]:
+    """The 1-based level of each step, in order. Parallel steps share their level."""
+    levels: list[int] = []
+    for index, stage in enumerate(stages):
+        parallel = index > 0 and bool(stage.get("parallel_with_previous"))
+        levels.append(levels[-1] if parallel else (levels[-1] + 1 if levels else 1))
+    return levels
+
+
+class LevelTracker:
+    """Who approved the most recent level that had approvers, for "skip if same approver".
+
+    Steps in one level are compared with the level before, never with each other."""
+
+    def __init__(self) -> None:
+        self.previous: set[uuid.UUID] = set()
+        self._level: int | None = None
+        self._current: set[uuid.UUID] = set()
+
+    def enter(self, level: int) -> set[uuid.UUID]:
+        if level != self._level:
+            if self._current:
+                self.previous = self._current
+            self._current, self._level = set(), level
+        return self.previous
+
+    def record(self, resolved: "ResolvedStep") -> None:
+        self._current |= {approver.user_id for approver in resolved.approvers}
 
 
 @dataclass(frozen=True)
@@ -324,28 +356,31 @@ async def instantiate_round(
     Returns False when every step was skipped (nothing to approve).
     """
     subject = await directory_record_for_user(session, idea.tenant_id, idea.submitter_user_id)
-    previous: set[uuid.UUID] = set()
+    levels = stage_levels(version.stages)
+    tracker = LevelTracker()
     for index, stage in enumerate(version.stages):
         resolved = await resolve_step(
             session,
             idea.tenant_id,
             stage,
             idea.submitter_user_id,
-            previous,
+            tracker.enter(levels[index]),
             activate=False,
             subject=subject,
             subject_loaded=True,
         )
         session.add_all(_rows_for(idea, stage, index + 1, round_number, resolved, status="waiting"))
-        if not resolved.skipped:
-            previous = {approver.user_id for approver in resolved.approvers}
+        tracker.record(resolved)
     await session.flush()
     return await activate_next_step(session, idea, version, round_number, after_order=0, now=now)
 
 
 async def _approved_user_ids(
-    session: AsyncSession, idea: Idea, round_number: int, before_order: int
+    session: AsyncSession, idea: Idea, round_number: int, order: int, levels: list[int]
 ) -> set[uuid.UUID]:
+    """Everyone who approved in the latest earlier level that had approvals."""
+    level = levels[order - 1] if 0 < order <= len(levels) else order
+    before_order = (levels.index(level) + 1) if level in levels else order
     rows = (
         await session.execute(
             select(IdeaApprovalStage.stage_order, IdeaApprovalStage.assignee_user_id).where(
@@ -359,8 +394,20 @@ async def _approved_user_ids(
     ).all()
     if not rows:
         return set()
-    last = max(order for order, _ in rows)
-    return {user_id for order, user_id in rows if order == last and user_id}
+
+    def level_of(stage_order: int) -> int:
+        return levels[stage_order - 1] if 0 < stage_order <= len(levels) else stage_order
+
+    last = max(level_of(stage_order) for stage_order, _ in rows)
+    return {user_id for stage_order, user_id in rows if level_of(stage_order) == last and user_id}
+
+
+def _open_first(rows: list[IdeaApprovalStage], now: datetime) -> None:
+    first_sequence = min(row.sequence for row in rows)
+    for row in rows:
+        if row.sequence == first_sequence:
+            row.status = "pending"
+            row.due_at = now + timedelta(hours=row.sla_hours)
 
 
 async def activate_next_step(
@@ -372,43 +419,71 @@ async def activate_next_step(
     after_order: int,
     now: datetime,
 ) -> bool:
-    """Resolve and open the next step after ``after_order``. False when none is left."""
-    subject = await directory_record_for_user(session, idea.tenant_id, idea.submitter_user_id)
-    for index in range(after_order, len(version.stages)):
-        stage = version.stages[index]
-        order = index + 1
-        await session.execute(
-            delete(IdeaApprovalStage).where(
+    """Open the next level after step ``after_order`` finished. False when none is left.
+
+    When ``after_order`` shares its level with steps that are still open, nothing new opens
+    and the result is True: the route waits for the rest of the level.
+    """
+    stages = version.stages
+    levels = stage_levels(stages)
+    start = 0
+    if 0 < after_order <= len(stages):
+        level = levels[after_order - 1]
+        siblings = [
+            index + 1
+            for index, value in enumerate(levels)
+            if value == level and index + 1 != after_order
+        ]
+        if siblings and await session.scalar(
+            select(func.count())
+            .select_from(IdeaApprovalStage)
+            .where(
                 IdeaApprovalStage.tenant_id == idea.tenant_id,
                 IdeaApprovalStage.idea_id == idea.id,
                 IdeaApprovalStage.round_number == round_number,
-                IdeaApprovalStage.stage_order == order,
-                IdeaApprovalStage.status.in_(("waiting", "skipped")),
+                IdeaApprovalStage.stage_order.in_(siblings),
+                IdeaApprovalStage.status.in_(OPEN_STATUSES),
             )
-        )
-        resolved = await resolve_step(
-            session,
-            idea.tenant_id,
-            stage,
-            idea.submitter_user_id,
-            await _approved_user_ids(session, idea, round_number, order),
-            activate=True,
-            subject=subject,
-            subject_loaded=True,
-        )
-        rows = _rows_for(idea, stage, order, round_number, resolved, status="waiting")
-        if resolved.skipped:
+        ):
+            return True
+        start = max(index for index, value in enumerate(levels) if value == level) + 1
+    elif after_order > len(stages):
+        start = len(stages)
+    subject = await directory_record_for_user(session, idea.tenant_id, idea.submitter_user_id)
+    index = start
+    while index < len(stages):
+        level_indexes = [i for i in range(index, len(stages)) if levels[i] == levels[index]]
+        opened = False
+        for i in level_indexes:
+            stage, order = stages[i], i + 1
+            await session.execute(
+                delete(IdeaApprovalStage).where(
+                    IdeaApprovalStage.tenant_id == idea.tenant_id,
+                    IdeaApprovalStage.idea_id == idea.id,
+                    IdeaApprovalStage.round_number == round_number,
+                    IdeaApprovalStage.stage_order == order,
+                    IdeaApprovalStage.status.in_(("waiting", "skipped")),
+                )
+            )
+            resolved = await resolve_step(
+                session,
+                idea.tenant_id,
+                stage,
+                idea.submitter_user_id,
+                await _approved_user_ids(session, idea, round_number, order, levels),
+                activate=True,
+                subject=subject,
+                subject_loaded=True,
+            )
+            rows = _rows_for(idea, stage, order, round_number, resolved, status="waiting")
+            if not resolved.skipped:
+                _open_first(rows, now)
+                opened = True
             session.add_all(rows)
-            continue
-        first_sequence = min(row.sequence for row in rows)
-        for row in rows:
-            if row.sequence == first_sequence:
-                row.status = "pending"
-                row.due_at = now + timedelta(hours=row.sla_hours)
-        session.add_all(rows)
         await session.flush()
-        return True
-    await session.flush()
+        if opened:
+            return True
+        index = level_indexes[-1] + 1
     return False
 
 
@@ -476,11 +551,12 @@ class RerouteResult:
 async def reroute_pending(
     session: AsyncSession, idea: Idea, version: WorkflowVersion, now: datetime
 ) -> RerouteResult:
-    """Re-resolve the active step of one idea after HR or group changes.
+    """Re-resolve the active steps of one idea after HR or group changes.
 
     Pending tasks whose approver should change are closed as "reassigned" and the new
     approvers get fresh pending tasks. Decisions already made are never touched. Returns
-    human-readable notes for the run report; no notes when nothing changed.
+    human-readable notes for the run report; no notes when nothing changed. With parallel
+    steps, every open step of the active level is checked.
     """
     pending = list(
         (
@@ -491,18 +567,40 @@ async def reroute_pending(
                     IdeaApprovalStage.idea_id == idea.id,
                     IdeaApprovalStage.status == "pending",
                 )
+                .order_by(IdeaApprovalStage.stage_order)
                 .with_for_update()
             )
         ).all()
     )
-    if not pending:
-        return RerouteResult()
-    order, round_number = pending[0].stage_order, pending[0].round_number
-    if order > len(version.stages):
-        return RerouteResult()
+    result = RerouteResult()
+    by_order: dict[tuple[int, int], list[IdeaApprovalStage]] = {}
+    for task in pending:
+        by_order.setdefault((task.round_number, task.stage_order), []).append(task)
+    levels = stage_levels(version.stages)
+    for (round_number, order), tasks in by_order.items():
+        if order > len(version.stages):
+            continue
+        step = await _reroute_step(session, idea, version, levels, round_number, order, tasks, now)
+        result.notes.extend(step.notes)
+        if step.step_skipped_at is not None:
+            result.step_skipped_at = step.step_skipped_at
+    return result
+
+
+async def _reroute_step(
+    session: AsyncSession,
+    idea: Idea,
+    version: WorkflowVersion,
+    levels: list[int],
+    round_number: int,
+    order: int,
+    pending: list[IdeaApprovalStage],
+    now: datetime,
+) -> RerouteResult:
     stage = version.stages[order - 1]
     if any(
-        task.status == "approve"
+        # A delegated step keeps its delegate: HR changes move it only if they cannot approve.
+        task.status in ("approve", "delegated")
         for task in (
             await session.scalars(
                 select(IdeaApprovalStage).where(
@@ -538,7 +636,7 @@ async def reroute_pending(
         idea.tenant_id,
         stage,
         idea.submitter_user_id,
-        await _approved_user_ids(session, idea, round_number, order),
+        await _approved_user_ids(session, idea, round_number, order, levels),
         activate=True,
     )
     if not resolved.skipped and {approver.user_id for approver in resolved.approvers} == current:
@@ -563,11 +661,7 @@ async def reroute_pending(
             step_skipped_at=order,
         )
     rows = _rows_for(idea, stage, order, round_number, resolved, status="waiting")
-    first_sequence = min(row.sequence for row in rows)
-    for row in rows:
-        if row.sequence == first_sequence:
-            row.status = "pending"
-            row.due_at = now + timedelta(hours=row.sla_hours)
+    _open_first(rows, now)
     session.add_all(rows)
     await session.flush()
     names = ", ".join(approver.name for approver in resolved.approvers)
@@ -588,7 +682,11 @@ _STEP_STATUS_PRIORITY = (
 
 def step_status(tasks: list[IdeaApprovalStage]) -> str:
     """One status for a step made of several approver tasks."""
-    statuses = {task.status for task in tasks if task.status not in ("reassigned", "superseded")}
+    statuses = {
+        task.status
+        for task in tasks
+        if task.status not in ("reassigned", "superseded", "delegated")
+    }
     if not statuses:
         return "approve"
     for status in _STEP_STATUS_PRIORITY:

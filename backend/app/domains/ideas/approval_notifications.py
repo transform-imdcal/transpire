@@ -155,6 +155,15 @@ async def consultation_audience(
     return audience[:MAX_CONSULTEES]
 
 
+def _delegation(task: IdeaApprovalStage) -> dict[str, str]:
+    """Who passed this task on, and why, when it arrived by delegation."""
+    note = task.resolution_note or ""
+    if not note.startswith("Delegated by "):
+        return {}
+    who, _, reason = note.removeprefix("Delegated by ").partition(": ")
+    return {"delegated_by": who, "delegation_reason": reason}
+
+
 async def dispatch_approval_notifications(
     session: AsyncSession, idea: Idea, settings: Settings
 ) -> None:
@@ -218,6 +227,7 @@ async def dispatch_approval_notifications(
                     **step,
                     "due": f"{task.due_at:%d %b %Y, %H:%M} UTC" if task.due_at else "No deadline",
                     "action_label": "Review and decide",
+                    **_delegation(task),
                 },
             )
         consulted_steps.add((task.round_number, task.stage_order))

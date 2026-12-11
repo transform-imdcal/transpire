@@ -71,6 +71,9 @@ class WorkflowStageCreate(BaseModel):
     notify_group_id: uuid.UUID | None = None
     sla_hours: int = Field(default=48, ge=1, le=8760)
     required: bool = True
+    # Runs at the same time as the step before it. Consecutive parallel steps form one
+    # level; the route moves on when every step in the level is complete.
+    parallel_with_previous: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -94,6 +97,19 @@ class WorkflowStageCreate(BaseModel):
             raise ValueError(f"{self.name}: choose a person.")
         if self.on_unresolved == "fallback_group" and self.fallback_group_id is None:
             raise ValueError(f"{self.name}: choose the fallback group.")
+        if self.source != "dynamic" and self.on_unresolved != "fallback_group":
+            self.fallback_group_id = None
+        if (
+            self.source == "group"
+            and self.on_unresolved == "fallback_group"
+            and self.fallback_group_id == self.group_id
+        ):
+            raise ValueError(
+                f"{self.name}: the fallback group must differ from the approval group."
+            )
+        if self.source != "group":
+            # Only a group has several people to arrange.
+            self.mode = "any"
         if self.notify_kind == "group" and self.notify_group_id is None:
             raise ValueError(f"{self.name}: choose the group to notify.")
         return self
@@ -116,15 +132,28 @@ class WorkflowStage(WorkflowStageCreate):
         return self
 
 
+def _normalise_stages(stages: list[WorkflowStageCreate]) -> list[WorkflowStageCreate]:
+    if len({stage.key for stage in stages}) != len(stages):
+        raise ValueError("Workflow stage keys must be unique.")
+    if stages:
+        stages[0].parallel_with_previous = False  # Nothing runs before the first step.
+    return stages
+
+
 class WorkflowVersionCreate(BaseModel):
     stages: list[WorkflowStageCreate] = Field(min_length=1, max_length=20)
 
     @field_validator("stages")
     @classmethod
     def unique_stage_keys(cls, stages: list[WorkflowStageCreate]) -> list[WorkflowStageCreate]:
-        if len({stage.key for stage in stages}) != len(stages):
-            raise ValueError("Workflow stage keys must be unique.")
-        return stages
+        return _normalise_stages(stages)
+
+
+class WorkflowVersionUpdate(WorkflowVersionCreate):
+    """Replace a draft's steps. ``expected_updated_at`` guards against overwriting a
+    colleague's save made since the builder loaded the draft."""
+
+    expected_updated_at: datetime | None = None
 
 
 class WorkflowVersionSummary(BaseModel):
@@ -134,6 +163,7 @@ class WorkflowVersionSummary(BaseModel):
     stages: list[WorkflowStage]
     published_at: datetime | None
     created_at: datetime
+    updated_at: datetime | None = None
 
 
 class WorkflowSummary(BaseModel):
@@ -190,6 +220,11 @@ class WorkflowPreviewCommand(BaseModel):
     stages: list[WorkflowStageCreate] = Field(min_length=1, max_length=20)
     employee_id: str = Field(min_length=1, max_length=64)
 
+    @field_validator("stages")
+    @classmethod
+    def unique_stage_keys(cls, stages: list[WorkflowStageCreate]) -> list[WorkflowStageCreate]:
+        return _normalise_stages(stages)
+
 
 class PreviewApprover(BaseModel):
     display_name: str
@@ -199,6 +234,7 @@ class PreviewApprover(BaseModel):
 class PreviewStep(BaseModel):
     key: str
     name: str
+    level: int = 1
     outcome: Literal["assigned", "skipped"]
     mode: str
     approvers: list[PreviewApprover]

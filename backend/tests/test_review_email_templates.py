@@ -128,3 +128,24 @@ def test_review_templates_render_safely(template_key: str, data: dict[str, str])
     for value in ("comment", "reason", "due", "new_role"):
         if value in data and "<" not in data[value]:
             assert data[value].split("\n")[0] in rendered.text_body
+
+
+def test_delegated_approval_request_names_the_delegator_and_reason() -> None:
+    data = {
+        **CASES["approval_request"],
+        "delegated_by": "Oscar <Excellence>",
+        "delegation_reason": "Above my approval limit.",
+    }
+    rendered = EmailTemplateRenderer().render(
+        EmailMessage(
+            tenant_id=uuid.uuid4(),
+            recipient="avery@example.com",
+            template_key="approval_request",
+            subject="TRANSPIRE",
+            template_data=data,
+        )
+    )
+    assert "Oscar &lt;Excellence&gt;" in rendered.html_body
+    assert "Above my approval limit." in rendered.html_body
+    assert "Their reason: Above my approval limit." in rendered.text_body
+    assert "passed their Head of department decision" in rendered.text_body
