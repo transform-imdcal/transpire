@@ -103,6 +103,11 @@ class WorkflowVersion(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Bas
         default=WorkflowVersionStatus.DRAFT,
     )
     stages: Mapped[list[dict[str, object]]] = mapped_column(JSONB, nullable=False, default=list)
+    # Optional order of the steps with Yes/No condition blocks (see ideas/route_flow.py).
+    # Empty: every step runs, in ``stages`` order.
+    flow: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

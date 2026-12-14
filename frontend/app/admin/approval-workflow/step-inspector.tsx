@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, GitBranch, Search, Trash2, UserRound, UsersRound, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronDown, GitBranch, Search, Trash2, UserRound, UsersRound, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { SelectField } from "@/components/ui/select-field";
 import { TenantLink as Link } from "@/components/app/tenant-link";
 import { apiRequest } from "@/lib/api";
@@ -29,10 +29,23 @@ type InspectorProps = {
   onMove: (direction: -1 | 1) => void;
   onToggleParallel: (parallel: boolean) => void;
   onRemove: () => void;
+  onClose?: () => void;
 };
 
+/** A collapsible group of settings; closed, it shows what is set in one line. */
+export function InspectorSection({ title, summary, defaultOpen = false, children }: { title: string; summary?: ReactNode; defaultOpen?: boolean; children: ReactNode }) {
+  return <details className={styles.section} open={defaultOpen}>
+    <summary><span><strong>{title}</strong>{summary ? <small>{summary}</small> : null}</span><ChevronDown size={16} aria-hidden="true" /></summary>
+    <div className={styles.sectionBody}>{children}</div>
+  </details>;
+}
+
+export function CloseButton({ onClose }: { onClose?: () => void }) {
+  return onClose ? <button type="button" onClick={onClose} aria-label="Close settings" title="Close (Esc)"><X size={16} aria-hidden="true" /></button> : null;
+}
+
 /** The few settings a step can have. Deliberately small: type, who, mode, timing, fallback. */
-export function StepInspector({ stage, placement, groups, readOnly, onChange, onMove, onToggleParallel, onRemove }: InspectorProps) {
+export function StepInspector({ stage, placement, groups, readOnly, onChange, onMove, onToggleParallel, onRemove, onClose }: InspectorProps) {
   const { label, levelSize, canMoveBack, canMoveForward, canRunInParallel, count } = placement;
   const inRow = levelSize > 1;
   const set = (patch: Partial<BuilderStage>) => onChange({ ...stage, ...patch });
@@ -42,6 +55,11 @@ export function StepInspector({ stage, placement, groups, readOnly, onChange, on
   const groupOptions = [{ value: "", label: "Choose a group", description: "Approval groups only" }, ...approvalGroups.map((group) => ({ value: group.id, label: group.name, description: describe(group) }))];
   const notifyGroupOptions = [{ value: "", label: "Choose a group", description: "Any active user group" }, ...activeGroups.map((group) => ({ value: group.id, label: group.name, description: `${group.purpose === "approval" ? "Approval" : "Notification"} · ${describe(group)}` }))];
   const problems = stageProblems(stage);
+  const approverSummary = stage.source === "dynamic"
+    ? relationshipLabels[stage.relationship ?? "reporting_manager"].title
+    : stage.source === "group"
+      ? `${approvalGroups.find((group) => group.id === stage.group_id)?.name ?? "No group chosen"} · ${modeLabels[stage.mode].title.toLowerCase()}`
+      : stage.assignee_name ?? "No person chosen";
   const switchSource = (source: StageSource) => {
     if (source === stage.source) return;
     set(source === "dynamic"
@@ -58,9 +76,12 @@ export function StepInspector({ stage, placement, groups, readOnly, onChange, on
         <button type="button" onClick={() => onMove(-1)} disabled={!canMoveBack} aria-label={inRow ? "Move step left" : "Move step up"} title={inRow ? "Move left in the parallel row" : "Move up"}>{inRow ? <ArrowLeft size={15} aria-hidden="true" /> : <ArrowUp size={15} aria-hidden="true" />}</button>
         <button type="button" onClick={() => onMove(1)} disabled={!canMoveForward} aria-label={inRow ? "Move step right" : "Move step down"} title={inRow ? "Move right in the parallel row" : "Move down"}>{inRow ? <ArrowRight size={15} aria-hidden="true" /> : <ArrowDown size={15} aria-hidden="true" />}</button>
         <button type="button" data-tone="danger" onClick={onRemove} disabled={count === 1} aria-label="Remove step"><Trash2 size={15} aria-hidden="true" /></button>
+        <CloseButton onClose={onClose} />
       </div>}
+      {readOnly && onClose ? <div className={styles.inspectorTools}><CloseButton onClose={onClose} /></div> : null}
     </header>
     <fieldset className={styles.inspectorBody} disabled={readOnly}>
+      <InspectorSection title="Approver" summary={approverSummary} defaultOpen>
       <div className={styles.setting}>
         <label htmlFor="step-name">Step name</label>
         <input id="step-name" value={stage.name} maxLength={160} onChange={(event) => set({ name: event.target.value })} placeholder="Finance Head approval" />
@@ -105,7 +126,9 @@ export function StepInspector({ stage, placement, groups, readOnly, onChange, on
           </div>
         </div>
       </> : null}
+      </InspectorSection>
 
+      <InspectorSection title="Timing and fallback" summary={`${stage.sla_hours}h to respond${stage.source === "dynamic" ? "" : ` · if none: ${unresolvedLabels[stage.on_unresolved].toLowerCase()}`}`}>
       <div className={styles.setting}>
         <label htmlFor="step-sla">Response time (hours)</label>
         <input id="step-sla" type="number" min={1} max={8760} value={stage.sla_hours} onChange={(event) => set({ sla_hours: Number(event.target.value) })} />
@@ -116,13 +139,17 @@ export function StepInspector({ stage, placement, groups, readOnly, onChange, on
         {stage.on_unresolved === "fallback_group" ? <SelectField id="step-fallback" name="fallback_group_id" label="Fallback group" value={stage.fallback_group_id ?? ""} options={groupOptions} onChange={(value) => set({ fallback_group_id: value || null })} /> : null}
         <p className={styles.hint}>For example: the submitter is the head of department, someone left, or the group is empty. Submitters never approve their own ideas.</p>
       </div>}
+      </InspectorSection>
 
+      <InspectorSection title="Comments" summary={notifyLabels[stage.notify_kind].title}>
       <div className={styles.setting}>
         <SelectField id="step-notify" name="notify_kind" label="Also notify for comments" value={stage.notify_kind} onChange={(value) => set({ notify_kind: value as NotifyKind, notify_group_id: value === "group" ? stage.notify_group_id : null })} options={(Object.keys(notifyLabels) as NotifyKind[]).map((key) => ({ value: key, label: notifyLabels[key].title, description: notifyLabels[key].detail }))} />
         {stage.notify_kind === "group" ? <SelectField id="step-notify-group" name="notify_group_id" label="Group to notify" value={stage.notify_group_id ?? ""} options={notifyGroupOptions} onChange={(value) => set({ notify_group_id: value || null })} /> : null}
         {stage.notify_kind !== "none" ? <p className={styles.hint}>When this step starts they get the idea by email and can comment. Comments don&apos;t block the decision, but the approver confirms before deciding if any are unanswered.</p> : null}
       </div>
+      </InspectorSection>
 
+      <InspectorSection title="Placement" summary={[inRow ? "Runs in parallel" : "Runs on its own", stage.skip_if_same_as_previous ? "skips repeats" : null].filter(Boolean).join(" · ")}>
       {canRunInParallel || inRow ? <label className={styles.toggle}>
         <input type="checkbox" checked={inRow} onChange={(event) => onToggleParallel(event.target.checked)} />
         <span><strong>Run at the same time as the step before</strong><small>{inRow ? "Unticking moves this step into its own row, after the others." : "Both are asked together; the route moves on once every step in the row has approved."}</small></span>
@@ -132,6 +159,7 @@ export function StepInspector({ stage, placement, groups, readOnly, onChange, on
         <input type="checkbox" checked={stage.skip_if_same_as_previous} onChange={(event) => set({ skip_if_same_as_previous: event.target.checked })} />
         <span><strong>Skip if it is the same approver as the step before</strong><small>Avoids asking the same person twice, e.g. when the reporting manager is also the HoD.</small></span>
       </label>
+      </InspectorSection>
     </fieldset>
     {problems.length ? <ul className={styles.problems}>{problems.map((problem) => <li key={problem}>{problem}</li>)}</ul> : null}
   </div>;

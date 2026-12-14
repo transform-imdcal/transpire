@@ -1,0 +1,23 @@
+{% extends "base_modern.html" %}
+{% from "_components.html" import closing %}
+{% block preheader %}{{ total }} item{{ "s" if total != "1" else "" }} {{ period }} from {{ rule_name }}.{% endblock %}
+{% block badge %}{{ rule_name }}{% endblock %}
+{% block title %}Your {{ "daily" if period == "today" else "weekly" }} summary.{% endblock %}
+{% block intro %}Hi {{ recipient_name.split(' ')[0] }}, here is what {% if relation %}the people you are {{ relation }} for are{% else %}is{% endif %} working on, as of {{ date_label }}.{% endblock %}
+{% block body %}
+  {% for section in sections %}
+  <p style="margin:{{ '0' if loop.first else '24px' }} 0 10px;font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#7c8fa0;">{{ section.title }} · {{ section.rows | length }}</p>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;border-radius:12px;background:#f6f9fb;">
+    {% for row in section.rows %}
+    <tr>
+      <td style="padding:12px 16px;{% if not loop.last %}border-bottom:1px solid #e3ebf1;{% endif %}">
+        <a href="{{ row.url }}" style="font-size:15px;font-weight:700;line-height:21px;color:#0c2340;text-decoration:none;">{{ row.title }}</a>
+        <p style="margin:2px 0 0;font-size:13px;line-height:19px;color:#5a6f82;">{{ row.reference }} · {{ row.people }} · <span style="color:#006fae;font-weight:600;">{{ row.status }}</span></p>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endfor %}
+  <p style="margin:22px 0 0;"></p>
+  {{ closing("You get this because of the “" ~ rule_name ~ "” notification rule set up by your Workspace Admins.") }}
+{% endblock %}

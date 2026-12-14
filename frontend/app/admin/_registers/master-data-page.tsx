@@ -1,5 +1,6 @@
 "use client";
 
+import { pillarOptions } from "@/lib/approval-flow";
 import { Pencil, Plus, Power } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
@@ -17,7 +18,16 @@ import shared from "../admin.module.css";
 import styles from "@/components/admin/admin-register.module.css";
 
 export type Kind = "site" | "department" | "category" | "subcategory" | "capex_subtype";
-export type Item = { id: string; kind: Kind; code: string; name: string; parent_id: string | null; site_ids: string[]; applies_to_all_sites: boolean; is_active: boolean; sort_order: number };
+export type Item = { id: string; kind: Kind; code: string; name: string; parent_id: string | null; site_ids: string[]; applies_to_all_sites: boolean; is_active: boolean; sort_order: number; guidance?: Record<string, unknown> };
+const pillarOf = (item: Item) => String(item.guidance?.pillar ?? "cost");
+const pillarLabel = (value: string) => pillarOptions.find((option) => option.value === value)?.label ?? value;
+/** Prompts shown to contributors when they pick a subcategory; each one optional. */
+const guidanceFields = [
+  { key: "title_template", label: "Title structure", hint: "e.g. Reduce [waste] in [process] by [change]" },
+  { key: "problem", label: "Typical problem", hint: "The current condition people usually describe" },
+  { key: "business_case", label: "Business-case direction", hint: "How the change creates value" },
+  { key: "kpi", label: "Typical KPI", hint: "The measure that shows the improvement" },
+] as const;
 type Registers = Record<Kind, Item[]>;
 
 const labels: Record<Kind, { singular: string; plural: string }> = {
@@ -32,7 +42,7 @@ type PageConfig = { route: AdminRoute; description: string; empty: string; relat
 const pages: Record<"site" | "department" | "category" | "capex_subtype", PageConfig> = {
   site: { route: "sites", description: "Locations people choose when they submit an idea.", empty: "Add your first site so departments and ideas can be placed.", related: ["department"] },
   department: { route: "departments", description: "Teams within your sites. Each department can be available at every site or only some.", empty: "Add sites first, then the departments that work at them.", related: ["site"] },
-  category: { route: "categories", description: "How ideas are classified. Each category holds its own subcategories.", empty: "Add the first category to start classifying ideas.", related: ["subcategory"] },
+  category: { route: "categories", description: "SQDCP pillars, their categories and subcategories. Contributors see the categories of the pillars they pick.", empty: "Add the first category to start classifying ideas.", related: ["subcategory"] },
   capex_subtype: { route: "capex_subtypes", description: "The sub-categories people choose for a Capex Project. Deactivate one to stop new ideas using it; existing ideas keep theirs.", empty: "Add the first CAPEX sub-category people can choose.", related: [] },
 };
 
@@ -53,6 +63,8 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StatusFilterValue>("active");
   const [siteFilter, setSiteFilter] = useState("");
+  const [pillarFilter, setPillarFilter] = useState("");
+  const [editingChild, setEditingChild] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor>(null);
   const [deactivating, setDeactivating] = useState<Item | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -92,13 +104,15 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
   const departmentsAtSite = (site: Item) => registers.department.filter((department) => department.is_active && (department.applies_to_all_sites || department.site_ids.includes(site.id))).length;
   const children = (item: Item) => registers.subcategory.filter((child) => child.parent_id === item.id);
 
-  const counts = { active: items.filter((item) => item.is_active).length, inactive: items.filter((item) => !item.is_active).length, all: items.length };
+  const inPillar = items.filter((item) => !pillarFilter || pillarOf(item) === pillarFilter);
+  const counts = { active: inPillar.filter((item) => item.is_active).length, inactive: inPillar.filter((item) => !item.is_active).length, all: inPillar.length };
   const visible = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return items.filter((item) => (status === "all" || item.is_active === (status === "active"))
       && (!siteFilter || item.applies_to_all_sites || item.site_ids.includes(siteFilter))
+      && (!pillarFilter || pillarOf(item) === pillarFilter)
       && (!term || `${item.name} ${item.code}`.toLocaleLowerCase().includes(term)));
-  }, [items, query, siteFilter, status]);
+  }, [items, pillarFilter, query, siteFilter, status]);
 
   const selectedVisible = visible.filter((item) => selected.has(item.id));
   const allVisibleSelected = visible.length > 0 && selectedVisible.length === visible.length;
@@ -127,7 +141,11 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    const scope = target === "department" ? { site_ids: data.getAll("site_ids"), applies_to_all_sites: data.get("applies_to_all_sites") === "true" } : {};
+    const prompts = Object.fromEntries(guidanceFields.map((field) => [field.key, String(data.get(field.key) ?? "").trim()]));
+    const scope = target === "department" ? { site_ids: data.getAll("site_ids"), applies_to_all_sites: data.get("applies_to_all_sites") === "true" }
+      : target === "category" ? { guidance: { pillar: String(data.get("pillar") ?? "cost") } }
+      : target === "subcategory" ? { guidance: prompts }
+      : {};
     setBusy("save"); flash("");
     try {
       const response = existing
@@ -135,7 +153,7 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
         : await apiRequest(`/admin/configuration/master-data/${target}`, { method: "POST", body: JSON.stringify({ name: data.get("name"), code: data.get("code"), parent_id: parentId ?? null, site_ids: [], applies_to_all_sites: false, ...scope }) });
       if (!response.ok) return flash(await errorDetail(response, `${labels[target].singular} could not be saved.`), true);
       flash(`${labels[target].singular} ${existing ? "updated" : "added"}.`);
-      if (target === kind) setEditor(null); else form.reset();
+      if (target === kind) setEditor(null); else if (existing) setEditingChild(null); else form.reset();
       await load();
     } catch { flash("Configuration is temporarily unavailable.", true); }
     finally { setBusy(""); }
@@ -163,6 +181,13 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
     </div> : null}
 
     <section className={styles.surface} aria-label={`${labels[kind].plural} register`}>
+      {kind === "category" ? <div className={styles.pillarTabs} role="tablist" aria-label="SQDCP pillar">
+        {[{ value: "", label: "All pillars" }, ...pillarOptions].map((option) => <button key={option.value || "all"} type="button" role="tab" aria-selected={pillarFilter === option.value} data-pillar={option.value || "all"} onClick={() => setPillarFilter(option.value)}>
+          <span className={styles.pillarLetter} aria-hidden="true">{option.value ? option.label[0] : "∗"}</span>
+          {option.label}
+          <span className={styles.pillarCount}>{items.filter((item) => item.is_active && (!option.value || pillarOf(item) === option.value)).length}</span>
+        </button>)}
+      </div> : null}
       <div className={styles.toolbar}>
         <SearchField id={`${kind}-search`} label={`Search ${lc(labels[kind].plural)}`} value={query} onChange={setQuery} placeholder="Search name or code" resultCount={visible.length} />
         <div className={styles.toolbarFilters}>
@@ -186,6 +211,7 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
             <th scope="col">Name</th><th scope="col">Code</th>
             {kind === "site" ? <th scope="col">Departments</th> : null}
             {kind === "department" ? <th scope="col">Available at</th> : null}
+            {kind === "category" && !pillarFilter ? <th scope="col">SQDCP pillar</th> : null}
             {kind === "category" ? <th scope="col">Subcategories</th> : null}
             <th scope="col">Status</th><th scope="col"><span className={shared.srOnly}>Actions</span></th>
           </tr></thead>
@@ -195,6 +221,7 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
             <td><span className={styles.code}>{item.code}</span></td>
             {kind === "site" ? <td className={styles.numeric}>{departmentsAtSite(item)}</td> : null}
             {kind === "department" ? <td className={styles.scope}>{scopeLabel(item)}</td> : null}
+            {kind === "category" && !pillarFilter ? <td>{pillarLabel(pillarOf(item))}</td> : null}
             {kind === "category" ? <td className={styles.numeric}>{children(item).filter((child) => child.is_active).length}</td> : null}
             <td>{item.is_active ? <StatusPill tone="success">Active</StatusPill> : <StatusPill>Inactive</StatusPill>}</td>
             <td><div className={styles.actions}>
@@ -215,18 +242,27 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
       title={editor?.mode === "edit" ? `Edit ${editor.item.name}` : `Add ${lc(singular)}`}
       description={editor?.mode === "edit" ? "The code stays fixed so existing ideas and reports keep matching." : "Codes are permanent identifiers used in reports and exports."}>
       {editor?.mode === "create" || editor?.mode === "edit"
-        ? <RecordForm key={editor.mode === "edit" ? editor.item.id : "new"} kind={kind} item={editor.mode === "edit" ? editor.item : undefined} sites={sites.filter((site) => site.is_active)} busy={busy === "save"} onCancel={() => setEditor(null)} onSubmit={(event, item) => void save(event, kind, item)} />
+        ? <RecordForm key={editor.mode === "edit" ? editor.item.id : `new-${pillarFilter}`} kind={kind} item={editor.mode === "edit" ? editor.item : undefined} defaultPillar={pillarFilter || "cost"} sites={sites.filter((site) => site.is_active)} busy={busy === "save"} onCancel={() => setEditor(null)} onSubmit={(event, item) => void save(event, kind, item)} />
         : null}
     </SidePanel>
 
-    <SidePanel open={editor?.mode === "children"} onClose={() => setEditor(null)} title={editor?.mode === "children" ? `${editor.item.name} subcategories` : "Subcategories"} description="Subcategories narrow an idea's classification within this category.">
+    <SidePanel open={editor?.mode === "children"} onClose={() => { setEditor(null); setEditingChild(null); }} title={editor?.mode === "children" ? `${editor.item.name} subcategories` : "Subcategories"} description={editor?.mode === "children" ? `${pillarLabel(pillarOf(editor.item))} pillar. Each subcategory carries the prompts contributors see when they pick it.` : undefined}>
       {editor?.mode === "children" ? <>
-        {children(editor.item).length ? <ul className={styles.childList}>{children(editor.item).map((child) => <li key={child.id} data-inactive={!child.is_active}>
-          <span><strong>{child.name}</strong><span className={styles.code}>{child.code}</span></span>
-          <div className={styles.actions}><button type="button" data-tone={child.is_active ? "danger" : undefined} disabled={busy !== ""} onClick={() => void setActive(child, !child.is_active)}>{child.is_active ? "Deactivate" : "Reactivate"}</button></div>
+        {children(editor.item).length ? <ul className={styles.childList}>{children(editor.item).map((child) => <li key={child.id} data-inactive={!child.is_active} data-editing={editingChild === child.id}>
+          {editingChild === child.id
+            ? <RecordForm kind="subcategory" item={child} sites={[]} busy={busy === "save"} onCancel={() => setEditingChild(null)} onSubmit={(event, item) => void save(event, "subcategory", item)} />
+            : <>
+              <span className={styles.childText}><strong>{child.name}</strong>{child.guidance?.kpi ? <small>KPI: {String(child.guidance.kpi)}</small> : null}</span>
+              <div className={styles.actions}>
+                <button type="button" disabled={busy !== ""} onClick={() => setEditingChild(child.id)}><Pencil size={14} aria-hidden="true" />Edit</button>
+                <button type="button" data-tone={child.is_active ? "danger" : undefined} disabled={busy !== ""} onClick={() => void setActive(child, !child.is_active)}>{child.is_active ? "Deactivate" : "Reactivate"}</button>
+              </div>
+            </>}
         </li>)}</ul> : <p className={shared.muted}>No subcategories yet.</p>}
-        <p className={styles.subheading}>Add subcategory</p>
-        <RecordForm kind="subcategory" sites={[]} busy={busy === "save"} onSubmit={(event) => void save(event, "subcategory", undefined, editor.item.id)} />
+        <details className={styles.addChild}>
+          <summary><Plus size={15} aria-hidden="true" />Add subcategory</summary>
+          <RecordForm kind="subcategory" sites={[]} busy={busy === "save"} onSubmit={(event) => void save(event, "subcategory", undefined, editor.item.id)} />
+        </details>
       </> : null}
     </SidePanel>
 
@@ -241,17 +277,26 @@ function SelectAllBox({ checked, indeterminate, label, onChange }: { checked: bo
   return <input ref={ref} type="checkbox" aria-label={label} checked={checked} onChange={onChange} />;
 }
 
-function RecordForm({ kind, item, sites, busy, onSubmit, onCancel }: { kind: Kind; item?: Item; sites: Item[]; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>, item?: Item) => void; onCancel?: () => void }) {
+function RecordForm({ kind, item, sites, busy, onSubmit, onCancel, defaultPillar = "cost" }: { kind: Kind; item?: Item; sites: Item[]; busy: boolean; onSubmit: (event: FormEvent<HTMLFormElement>, item?: Item) => void; onCancel?: () => void; defaultPillar?: string }) {
   const [allSites, setAllSites] = useState(item?.applies_to_all_sites ?? false);
   const [siteIds, setSiteIds] = useState<string[]>(item?.site_ids ?? []);
+  const [pillar, setPillar] = useState(item ? pillarOf(item) : defaultPillar);
   const singular = labels[kind].singular;
   const invalidScope = kind === "department" && !allSites && siteIds.length === 0;
   return <form className={styles.panelForm} onSubmit={(event) => onSubmit(event, item)}>
-    <div className={shared.field}><label htmlFor={`${kind}-name`}>{singular} name</label><input id={`${kind}-name`} name="name" required minLength={2} defaultValue={item?.name}
+    <div className={shared.field}><label htmlFor={`${kind}-${item?.id ?? "new"}-name`}>{singular} name</label><input id={`${kind}-${item?.id ?? "new"}-name`} name="name" required minLength={2} defaultValue={item?.name}
       onBlur={item ? undefined : (event) => { const code = event.currentTarget.form?.elements.namedItem("code") as HTMLInputElement | null; if (code && !code.value) code.value = slugify(event.currentTarget.value); }} /></div>
     {item
       ? <div className={styles.readonly}><span>Code</span><code className={styles.code}>{item.code}</code></div>
       : <div className={shared.field}><label htmlFor={`${kind}-code`}>Code</label><input id={`${kind}-code`} name="code" required minLength={2} pattern="[a-z0-9]+(?:_[a-z0-9]+)*" placeholder="e.g. quality_assurance" /><small>Lowercase letters, numbers and underscores. It cannot be changed later.</small></div>}
+    {kind === "category" ? <div className={shared.field}><SelectField id={`category-${item?.id ?? "new"}-pillar`} name="pillar" label="SQDCP pillar" value={pillar} onChange={setPillar} options={pillarOptions} /><small>Contributors see this category when they pick the pillar on an idea.</small></div> : null}
+    {kind === "subcategory" ? <fieldset className={styles.prompts}>
+      <legend>Prompts for contributors <span>optional</span></legend>
+      {guidanceFields.map((field) => <div key={field.key} className={shared.field}>
+        <label htmlFor={`${item?.id ?? "new"}-${field.key}`}>{field.label}</label>
+        <textarea id={`${item?.id ?? "new"}-${field.key}`} name={field.key} rows={field.key === "kpi" || field.key === "title_template" ? 2 : 3} maxLength={400} placeholder={field.hint} defaultValue={String(item?.guidance?.[field.key] ?? "")} />
+      </div>)}
+    </fieldset> : null}
     {kind === "department" ? <fieldset className={styles.siteScope}>
       <legend>Available at</legend>
       <label data-selected={allSites}><input type="checkbox" name="applies_to_all_sites" value="true" checked={allSites} onChange={(event) => setAllSites(event.target.checked)} />All sites, including future ones</label>

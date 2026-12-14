@@ -6,14 +6,17 @@ import { AdminShell } from "@/components/admin/admin-shell";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DismissibleNotice } from "@/components/ui/dismissible-notice";
 import { StatusPill } from "@/components/ui/workspace";
+import { SelectField } from "@/components/ui/select-field";
 import { apiRequest } from "@/lib/api";
 import { useAdminSession } from "@/lib/use-admin-session";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
 import shared from "../admin.module.css";
-import { type BuilderStage, type DirectoryEmployee, type GroupOption, type NewStageKind, type Preview, type Version, type Workflow, fromLevels, fromStored, newStage, routeProblems, stageProblems, stepLabels, toLevels, toPayload } from "./builder-types";
+import { type ConditionField, ideaTypeOptions, pillarOptions, projectCategoryOptions } from "@/lib/approval-flow";
+import { type BuilderStage, type DirectoryEmployee, type GroupOption, type Preview, type SeqItem, type SeqPath, type TreeCondition, type TreeNode, type Version, type Workflow, allConditions, conditionProblems, findNode, flowPayload, fromItems, fromStored, getSequence, hasConditions, newCondition, newStage, orderedStages, sequenceItems, stageKeys, stageProblems, toPayload, treeFromStored, treeLabels, treeProblems, treeStepUids, updateCondition, updateSequence } from "./builder-types";
 import styles from "./builder.module.css";
+import { ConditionInspector, type ValueOption } from "./condition-inspector";
 import { type StepPlacement, StepInspector } from "./step-inspector";
-import { WorkflowCanvas } from "./workflow-canvas";
+import { type InsertKind, WorkflowCanvas } from "./workflow-canvas";
 import { ZoomFrame } from "./zoom-frame";
 
 type Confirmation = { title: string; description: string; confirmLabel: string; run: () => Promise<void> };
@@ -23,7 +26,17 @@ async function errorText(response: Response, fallback: string) {
   return Array.isArray(payload?.detail) ? payload.detail[0]?.msg?.replace(/^Value error, /, "") ?? fallback : payload?.detail ?? fallback;
 }
 
-const signature = (stages: BuilderStage[]) => JSON.stringify(toPayload(stages));
+type CatalogItem = { id: string; name: string; guidance?: Record<string, string> };
+type Catalog = { sites: CatalogItem[]; departments: CatalogItem[]; categories: CatalogItem[] };
+export type SampleIdea = { idea_type: "kaizen" | "project"; project_category: string; impacts: string[] };
+
+/** What is saved: the steps in drawing order and, when there are conditions, the flow. */
+function payloadFor(tree: TreeNode[], stages: BuilderStage[]) {
+  const ordered = orderedStages(tree, stages);
+  const keys = stageKeys(ordered);
+  return { stages: toPayload(ordered), flow: flowPayload(tree, (uid) => keys.get(uid) ?? "step") };
+}
+const signature = (tree: TreeNode[], stages: BuilderStage[]) => JSON.stringify(payloadFor(tree, stages));
 
 export function WorkflowConsole() {
   const router = useRouter();
@@ -32,9 +45,21 @@ export function WorkflowConsole() {
   const [groups, setGroups] = useState<GroupOption[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [stages, setStages] = useState<BuilderStage[]>([]);
+  const [tree, setTree] = useState<TreeNode[]>([]);
+  const [catalog, setCatalog] = useState<Catalog>({ sites: [], departments: [], categories: [] });
+  const [sample, setSample] = useState<SampleIdea>({ idea_type: "kaizen", project_category: "", impacts: [] });
   const [base, setBase] = useState<Version | null>(null);
   const [baseSignature, setBaseSignature] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const closeDrawer = useCallback(() => setSelected(null), []);
+  useEffect(() => {
+    if (!selected) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !document.querySelector("[role=dialog][aria-modal=true]")) setSelected(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selected]);
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -47,19 +72,23 @@ export function WorkflowConsole() {
 
   const openVersion = useCallback((version: Version) => {
     const next = version.stages.map(fromStored);
+    const nextTree = treeFromStored(version.flow, next);
     setStages(next);
+    setTree(nextTree);
     setBase(version);
-    setBaseSignature(signature(next));
-    setSelected(next[0]?.uid ?? null);
+    setBaseSignature(signature(nextTree, next));
+    setSelected(null);
     setPreview(null);
   }, []);
 
   const load = useCallback(async (focusVersionId?: string) => {
     try {
-      const [workflowResponse, groupResponse] = await Promise.all([
+      const [workflowResponse, groupResponse, catalogResponse] = await Promise.all([
         apiRequest("/admin/configuration/workflows/contracts"),
         apiRequest("/admin/configuration/approver-groups"),
+        apiRequest("/ideas/submission-catalog"),
       ]);
+      if (catalogResponse.ok) setCatalog(await catalogResponse.json() as Catalog);
       if (workflowResponse.status === 401) return router.replace("/sign-in");
       if (workflowResponse.status === 403) return router.replace("/home");
       if (groupResponse.ok) setGroups(await groupResponse.json() as GroupOption[]);
@@ -87,79 +116,143 @@ export function WorkflowConsole() {
     return () => window.clearTimeout(timer);
   }, [load, session]);
 
-  const currentSignature = useMemo(() => signature(stages), [stages]);
+  const currentSignature = useMemo(() => signature(tree, stages), [stages, tree]);
   const dirty = currentSignature !== baseSignature;
-  const labels = useMemo(() => stepLabels(stages), [stages]);
+  const stageByUid = useMemo(() => new Map(stages.map((stage) => [stage.uid, stage])), [stages]);
+  const labels = useMemo(() => treeLabels(tree, stageByUid), [stageByUid, tree]);
+  const conditions = allConditions(tree);
   const problems = [
-    ...routeProblems(stages),
+    ...treeProblems(tree, stages),
     ...stages.flatMap((stage) => stageProblems(stage).map((problem) => `Step ${labels.get(stage.uid)}: ${problem}`)),
+    ...conditions.flatMap((node) => conditionProblems(node).map((problem) => `${node.name || "Condition"}: ${problem}`)),
   ];
   const selectedIndex = stages.findIndex((stage) => stage.uid === selected);
-  const previewFresh = preview && previewSignature === currentSignature;
+  const selectedCondition = conditions.find((node) => node.uid === selected) ?? null;
+  const previewFresh = preview && previewSignature === `${currentSignature}|${JSON.stringify(sample)}`;
+  /** Test results by step uid (new steps only get their key when saved). */
+  const previewByKey = useMemo(() => {
+    if (!preview) return null;
+    const keys = stageKeys(orderedStages(tree, stages));
+    const byKey = new Map(preview.steps.map((step) => [step.key, step]));
+    const result = new Map<string, Preview["steps"][number]>();
+    for (const stage of stages) {
+      const step = byKey.get(keys.get(stage.uid) ?? "");
+      if (step) result.set(stage.uid, step);
+    }
+    return result;
+  }, [preview, stages, tree]);
   const openDraft = workflow?.versions.find((version) => version.status === "draft") ?? null;
 
-  /** Where the selected step sits: its level index and its index within that level. */
-  const locate = (levels: BuilderStage[][]) => {
-    for (let level = 0; level < levels.length; level += 1) {
-      const index = levels[level].findIndex((stage) => stage.uid === selected);
-      if (index >= 0) return { level, index };
+  /** The selected node's sequence as items, and where it sits in them. */
+  const locate = (currentTree: TreeNode[], currentStages: BuilderStage[], uid: string | null) => {
+    if (!uid) return null;
+    const found = findNode(currentTree, uid);
+    if (!found) return null;
+    const sequence = getSequence(currentTree, found.path) ?? [];
+    const items = sequenceItems(sequence, new Map(currentStages.map((stage) => [stage.uid, stage])));
+    for (let item = 0; item < items.length; item += 1) {
+      const entry = items[item];
+      const index = entry.kind === "level" ? entry.uids.indexOf(uid) : entry.node.uid === uid ? 0 : -1;
+      if (index >= 0) return { path: found.path, items, item, index };
     }
     return null;
   };
-  const levels = toLevels(stages);
-  const position = locate(levels);
-  const placement: StepPlacement | null = position ? {
+  const position = locate(tree, stages, selected);
+  const positionItem = position ? position.items[position.item] : null;
+  const levelSize = positionItem?.kind === "level" ? positionItem.uids.length : 1;
+  const placement: StepPlacement | null = position && positionItem?.kind === "level" ? {
     label: labels.get(selected ?? "") ?? "",
-    levelSize: levels[position.level].length,
-    canMoveBack: levels[position.level].length > 1 ? position.index > 0 : position.level > 0,
-    canMoveForward: levels[position.level].length > 1 ? position.index < levels[position.level].length - 1 : position.level < levels.length - 1,
-    canRunInParallel: position.level > 0,
+    levelSize,
+    canMoveBack: levelSize > 1 ? position.index > 0 : position.item > 0,
+    canMoveForward: levelSize > 1 ? position.index < levelSize - 1 : position.item < position.items.length - 1,
+    canRunInParallel: position.item > 0 && position.items[position.item - 1].kind === "level",
     count: stages.length,
   } : null;
 
-  const insert = (index: number, source: NewStageKind, parallel: boolean) => {
-    const stage = newStage(source, parallel && index > 0);
-    setStages((current) => [...current.slice(0, index), stage, ...current.slice(index)]);
-    setSelected(stage.uid);
+  /** Apply a change to the items of the selected node's sequence. */
+  const reshape = (change: (items: SeqItem[], at: { item: number; index: number }) => SeqItem[] | void) => {
+    const at = locate(tree, stages, selected);
+    if (!at) return;
+    const items: SeqItem[] = at.items.map((entry) => entry.kind === "level" ? { kind: "level", uids: [...entry.uids] } : entry);
+    const next = (change(items, at) ?? items).filter((entry) => entry.kind === "condition" || entry.uids.length);
+    const { sequence, parallel } = fromItems(next);
+    setTree((current) => updateSequence(current, at.path, () => sequence));
+    setStages((current) => current.map((stage) => parallel.has(stage.uid) && parallel.get(stage.uid) !== stage.parallel_with_previous ? { ...stage, parallel_with_previous: Boolean(parallel.get(stage.uid)) } : stage));
+  };
+
+  const insert = (path: SeqPath, index: number, kind: InsertKind, parallel: boolean) => {
+    const node: TreeNode = kind === "condition" ? newCondition() : { kind: "step", uid: "" };
+    if (kind !== "condition") {
+      const sequence = getSequence(tree, path) ?? [];
+      const before = sequence[index - 1];
+      const stage = newStage(kind, parallel && before?.kind === "step");
+      (node as { uid: string }).uid = stage.uid;
+      setStages((current) => [...current, stage]);
+    }
+    setTree((current) => updateSequence(current, path, (sequence) => [...sequence.slice(0, index), node, ...sequence.slice(index)]));
+    setSelected(node.uid);
   };
   const updateStage = (next: BuilderStage) => setStages((current) => current.map((stage) => stage.uid === next.uid ? next : stage));
-  const reshape = (change: (levels: BuilderStage[][], at: { level: number; index: number }) => void) => setStages((current) => {
-    const next = toLevels(current).map((level) => [...level]);
-    const at = locate(next);
-    if (!at) return current;
-    change(next, at);
-    return fromLevels(next);
-  });
-  /** In a parallel row, move left/right within it; otherwise move the whole step up/down. */
-  const move = (direction: -1 | 1) => reshape((next, { level, index }) => {
-    const row = next[level];
-    if (row.length > 1) {
+  /** In a parallel row, move left/right within it; otherwise move the step or block up/down. */
+  const move = (direction: -1 | 1) => reshape((items, { item, index }) => {
+    const entry = items[item];
+    if (entry.kind === "level" && entry.uids.length > 1) {
       const target = index + direction;
-      if (target >= 0 && target < row.length) [row[index], row[target]] = [row[target], row[index]];
-    } else {
-      const target = level + direction;
-      if (target >= 0 && target < next.length) [next[level], next[target]] = [next[target], next[level]];
+      if (target >= 0 && target < entry.uids.length) [entry.uids[index], entry.uids[target]] = [entry.uids[target], entry.uids[index]];
+      return;
     }
+    const target = item + direction;
+    if (target >= 0 && target < items.length) [items[item], items[target]] = [items[target], items[item]];
   });
-  const toggleParallel = (parallel: boolean) => reshape((next, { level, index }) => {
-    const [stage] = next[level].splice(index, 1);
-    if (parallel && level > 0) next[level - 1].push(stage);
-    else if (!parallel) next.splice(level + 1, 0, [stage]);
-    else next[level].splice(index, 0, stage);
+  const toggleParallel = (parallel: boolean) => reshape((items, { item, index }) => {
+    const entry = items[item];
+    if (entry.kind !== "level") return;
+    const [uid] = entry.uids.splice(index, 1);
+    const previous = items[item - 1];
+    if (parallel && previous?.kind === "level") previous.uids.push(uid);
+    else if (!parallel) items.splice(item + 1, 0, { kind: "level", uids: [uid] });
+    else entry.uids.splice(index, 0, uid);
   });
-  const remove = () => setStages((current) => {
-    const index = current.findIndex((stage) => stage.uid === selected);
-    const next = fromLevels(toLevels(current.filter((stage) => stage.uid !== selected)));
-    setSelected(next[Math.max(0, index - 1)]?.uid ?? null);
-    return next;
-  });
+  const remove = () => {
+    if (!selected) return;
+    const found = findNode(tree, selected);
+    const gone = new Set(found?.node.kind === "condition" ? treeStepUids([found.node]) : [selected]);
+    reshape((items, { item, index }) => {
+      const entry = items[item];
+      if (entry.kind === "level") entry.uids.splice(index, 1);
+      else items.splice(item, 1);
+    });
+    setStages((current) => current.filter((stage) => !gone.has(stage.uid)));
+    setSelected(null);
+  };
+  const removeCondition = () => {
+    if (!selectedCondition) return;
+    const count = treeStepUids([selectedCondition]).length;
+    if (!count) return remove();
+    setConfirmation({
+      title: `Remove "${selectedCondition.name || "this condition"}"?`,
+      description: `The condition and the ${count} step${count === 1 ? "" : "s"} in its Yes and No branches are removed from this draft.`,
+      confirmLabel: "Remove condition",
+      run: async () => remove(),
+    });
+  };
+  const updateConditionNode = (next: TreeCondition) => setTree((current) => updateCondition(current, next));
+  const valueOptions: Record<ConditionField, ValueOption[]> = {
+    idea_type: ideaTypeOptions,
+    project_category: projectCategoryOptions,
+    impacts: pillarOptions,
+    site_id: catalog.sites.map((item) => ({ value: item.id, label: item.name })),
+    department_id: catalog.departments.map((item) => ({ value: item.id, label: item.name })),
+    category_id: catalog.categories.map((item) => ({ value: item.id, label: item.name, detail: pillarOptions.find((pillar) => pillar.value === (item.guidance?.pillar ?? "cost"))?.label })),
+  };
+  const valueName = (field: ConditionField, value: string) => valueOptions[field].find((option) => option.value === value)?.label ?? value;
 
   /** Save into the draft being edited; only starting from a live or retired version makes a new one. */
   const save = async (target: Version | null) => {
     if (!workflow) return;
     setBusy("save"); flash("");
     try {
-      const payload = { stages: toPayload(stages) };
+      const payload = payloadFor(tree, stages);
       const response = target
         ? await apiRequest(`/admin/configuration/workflows/${workflow.id}/versions/${target.id}`, {
           method: "PUT",
@@ -221,10 +314,10 @@ export function WorkflowConsole() {
   const runPreview = async (employee: DirectoryEmployee) => {
     setBusy("preview"); flash("");
     try {
-      const response = await apiRequest("/admin/configuration/workflows/preview", { method: "POST", body: JSON.stringify({ stages: toPayload(stages), employee_id: employee.employee_id }) });
+      const response = await apiRequest("/admin/configuration/workflows/preview", { method: "POST", body: JSON.stringify({ ...payloadFor(tree, stages), employee_id: employee.employee_id, idea: { ...sample, project_category: sample.idea_type === "project" ? sample.project_category || null : null } }) });
       if (!response.ok) return flash(await errorText(response, "The test could not run."), true);
       setPreview(await response.json() as Preview);
-      setPreviewSignature(currentSignature);
+      setPreviewSignature(`${currentSignature}|${JSON.stringify(sample)}`);
     } catch {
       flash("Testing is temporarily unavailable.", true);
     } finally { setBusy(""); }
@@ -255,16 +348,18 @@ export function WorkflowConsole() {
           </div>
         </div>
 
-        {testOpen ? <TestPanel busy={busy === "preview"} preview={preview} fresh={Boolean(previewFresh)} disabled={problems.length > 0} onRun={(employee) => void runPreview(employee)} onClear={() => setPreview(null)} /> : null}
+        {testOpen ? <TestPanel busy={busy === "preview"} preview={preview} fresh={Boolean(previewFresh)} disabled={problems.length > 0} conditional={hasConditions(tree)} sample={sample} onSample={setSample} onRun={(employee) => void runPreview(employee)} onClear={() => setPreview(null)} /> : null}
 
-        <div className={styles.workspace}>
+        <p className={styles.canvasHint}>Click a step or condition to change it; use + to add one. Conditions send Kaizens and Projects (or any pillar, site or category) down different routes.</p>
+        <div className={styles.workspace} data-drawer={selectedIndex >= 0 || Boolean(selectedCondition && position)}>
           <ZoomFrame className={styles.canvasWrap}>
-            <WorkflowCanvas stages={stages} groups={groups} selected={selected} preview={previewFresh ? preview.steps : null} readOnly={false} onSelect={setSelected} onInsert={insert} />
+            <WorkflowCanvas tree={tree} stages={stages} labels={labels} groups={groups} selected={selected} preview={previewFresh ? previewByKey : null} readOnly={false} valueName={valueName} onSelect={setSelected} onInsert={insert} />
           </ZoomFrame>
-          <aside className={styles.inspectorWrap}>
+          <aside className={styles.drawer} data-open={selectedIndex >= 0 || Boolean(selectedCondition && position)} aria-label="Selected item settings">
             {selectedIndex >= 0
-              ? placement ? <StepInspector stage={stages[selectedIndex]} placement={placement} groups={groups} readOnly={false} onChange={updateStage} onMove={move} onToggleParallel={toggleParallel} onRemove={remove} /> : null
-              : <p className={styles.inspectorEmpty}>Select a step to change it, or use + to add one.</p>}
+              ? placement ? <StepInspector key={stages[selectedIndex].uid} stage={stages[selectedIndex]} placement={placement} groups={groups} readOnly={false} onChange={updateStage} onMove={move} onToggleParallel={toggleParallel} onRemove={remove} onClose={closeDrawer} /> : null
+              : selectedCondition && position ? <ConditionInspector node={selectedCondition} options={valueOptions} readOnly={false} canMoveBack={position.item > 0} canMoveForward={position.item < position.items.length - 1} branchSteps={treeStepUids([selectedCondition]).length} onChange={updateConditionNode} onMove={move} onRemove={removeCondition} onClose={closeDrawer} />
+              : null}
           </aside>
         </div>
 
@@ -283,13 +378,18 @@ export function WorkflowConsole() {
   );
 }
 
-/** "RM → HoD + Finance → OE": parallel steps joined with +. */
+/** "RM → HoD + Finance → OE": parallel steps joined with +; conditions as "if … ". */
 function routeSummary(version: Version) {
   const steps = version.stages.map(fromStored);
-  return toLevels(steps).map((level) => level.map((stage) => stage.name).join(" + ")).join(" → ");
+  const tree = treeFromStored(version.flow, steps);
+  const byUid = new Map(steps.map((stage) => [stage.uid, stage]));
+  const describe = (sequence: TreeNode[]): string => sequenceItems(sequence, byUid).map((item) => item.kind === "level"
+    ? item.uids.map((uid) => byUid.get(uid)?.name ?? "").join(" + ")
+    : `${item.node.name || "Condition"}? (${describe(item.node.yes) || "–"} | ${describe(item.node.no) || "–"})`).join(" → ");
+  return describe(tree);
 }
 
-function TestPanel({ busy, preview, fresh, disabled, onRun, onClear }: { busy: boolean; preview: Preview | null; fresh: boolean; disabled: boolean; onRun: (employee: DirectoryEmployee) => void; onClear: () => void }) {
+function TestPanel({ busy, preview, fresh, disabled, conditional, sample, onSample, onRun, onClear }: { busy: boolean; preview: Preview | null; fresh: boolean; disabled: boolean; conditional: boolean; sample: SampleIdea; onSample: (sample: SampleIdea) => void; onRun: (employee: DirectoryEmployee) => void; onClear: () => void }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<DirectoryEmployee[]>([]);
   const [chosen, setChosen] = useState<DirectoryEmployee | null>(null);
@@ -320,6 +420,11 @@ function TestPanel({ busy, preview, fresh, disabled, onRun, onClear }: { busy: b
       {failed ? <p className={styles.testHint}>The HR directory search is unavailable. Check the connection, then try again.</p> : null}
       {!chosen && !failed && searched && !results.length ? <p className={styles.testHint}>No employees found. Load the HR file under Administration → HR directory first.</p> : null}
     </div>
+    {conditional ? <div className={styles.testIdea}>
+      <div><span className={styles.settingLabel}>Sample idea type</span><div className={styles.segmented} role="radiogroup" aria-label="Sample idea type">{ideaTypeOptions.map((option) => <button key={option.value} type="button" role="radio" aria-checked={sample.idea_type === option.value} onClick={() => onSample({ ...sample, idea_type: option.value as SampleIdea["idea_type"] })}>{option.label}</button>)}</div></div>
+      {sample.idea_type === "project" ? <div><SelectField id="sample-project-category" name="sample_project_category" label="Project category" value={sample.project_category} onChange={(value) => onSample({ ...sample, project_category: value })} options={[{ value: "", label: "Any" }, ...projectCategoryOptions]} /></div> : null}
+      <div><span className={styles.settingLabel}>SQDCP pillars</span><div className={styles.valueChips}>{pillarOptions.map((option) => { const on = sample.impacts.includes(option.value); return <button key={option.value} type="button" aria-pressed={on} onClick={() => onSample({ ...sample, impacts: on ? sample.impacts.filter((value) => value !== option.value) : [...sample.impacts, option.value] })}>{option.label}</button>; })}</div></div>
+    </div> : null}
     <div className={styles.testStatus} aria-live="polite">
       {busy ? "Working out the route" : disabled ? "Fix the highlighted steps to test." : preview && fresh ? <>Showing the route for <strong>{preview.employee_name}</strong> on each step.</> : preview ? <><span>The route changed since the last test.</span>{chosen ? <button type="button" className={styles.linkButton} onClick={() => onRun(chosen)}>Test again</button> : null}</> : chosen ? <><span>Ready to test <strong>{chosen.display_name}</strong>.</span><button type="button" className={styles.linkButton} onClick={() => onRun(chosen)}>Test again</button></> : "Pick an employee to see who approves each step."}
     </div>

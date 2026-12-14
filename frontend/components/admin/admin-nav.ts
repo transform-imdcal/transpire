@@ -1,8 +1,8 @@
-import { Building2, Clapperboard, Eye, UserCog, Paperclip, FileClock, FolderSync, GitBranch, KeyRound, Layers3, MapPin, Network, Users, UsersRound, Factory, type LucideIcon } from "lucide-react";
+import { Bell, Building2, Eye, GraduationCap, UserCog, Paperclip, FileClock, FolderSync, GitBranch, KeyRound, Layers3, MapPin, Network, Users, UsersRound, Factory, type LucideIcon } from "lucide-react";
 import type { SessionIdentity } from "@/lib/api";
 import { isWorkspaceAdmin, isWorkspaceOwner } from "@/lib/roles";
 
-export type AdminRoute = "sites" | "departments" | "categories" | "capex_subtypes" | "workflow" | "approver_groups" | "idea_bank_policy" | "charter_defaults" | "attachments" | "people" | "hr_directory" | "sign_in" | "audit_log" | "tenants" | "learning_media";
+export type AdminRoute = "sites" | "departments" | "categories" | "capex_subtypes" | "workflow" | "notification_centre" | "approver_groups" | "idea_bank_policy" | "charter_defaults" | "attachments" | "people" | "hr_directory" | "sign_in" | "audit_log" | "tenants" | "learning_media";
 
 /** `ownerOnly` pages are limited to Workspace Owners (sign-in and security). */
 export type AdminPage = { route: AdminRoute; href: string; label: string; Icon: LucideIcon; ownerOnly?: boolean };
@@ -22,8 +22,10 @@ export const adminGroups: AdminGroup[] = [
   { label: "Governance", pages: [
     { route: "workflow", href: "/admin/approval-workflow", label: "Approval workflow", Icon: GitBranch },
     { route: "approver_groups", href: "/admin/user-groups", label: "User groups", Icon: UsersRound },
+    { route: "notification_centre", href: "/admin/notifications", label: "Notifications", Icon: Bell },
     { route: "idea_bank_policy", href: "/admin/idea-bank-visibility", label: "Idea Bank visibility", Icon: Eye },
     { route: "charter_defaults", href: "/admin/charter-defaults", label: "Charter defaults", Icon: UserCog },
+    { route: "learning_media", href: "/admin/learning-media", label: "Learning Center", Icon: GraduationCap },
   ] },
   { label: "Access", pages: [
     { route: "people", href: "/admin/people", label: "People", Icon: Users },
@@ -33,7 +35,6 @@ export const adminGroups: AdminGroup[] = [
   ] },
   { label: "Platform", platform: true, pages: [
     { route: "tenants", href: "/admin/tenants", label: "Tenants", Icon: Building2 },
-    { route: "learning_media", href: "/admin/learning-media", label: "Learning media", Icon: Clapperboard },
   ] },
 ];
 

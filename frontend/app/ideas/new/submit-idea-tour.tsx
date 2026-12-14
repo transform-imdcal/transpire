@@ -1,7 +1,7 @@
 import type { TourStep } from "@/components/ui/guided-tour";
 
 /** Raise this when the guide changes enough that everyone should see it again. */
-export const SUBMIT_IDEA_TOUR_VERSION = 1;
+export const SUBMIT_IDEA_TOUR_VERSION = 2;
 
 export const submitIdeaTourSteps: TourStep[] = [
   {
@@ -15,6 +15,11 @@ export const submitIdeaTourSteps: TourStep[] = [
     target: "submit-steps",
     title: "Four short stages",
     body: <p>You frame the idea, explain the case, estimate its value, then review the approval route before submitting. Your progress is shown here the whole way.</p>,
+  },
+  {
+    target: "submit-impact",
+    title: "Start with SQDCP",
+    body: <p>Pick every pillar the idea improves: Safety, Quality, Delivery, Cost or People. The categories further down follow your choice, and some approval routes depend on it.</p>,
   },
   {
     target: "submit-context",
@@ -46,9 +51,8 @@ export const submitIdeaTourSteps: TourStep[] = [
   },
   {
     target: "submit-step-3",
-    title: "Impact: show the value",
+    title: "Value: show what it is worth",
     body: <ul>
-      <li>Pick every SQDCP area it improves: Safety, Quality, Delivery, Cost, Productivity.</li>
       <li>Estimate annual saving, cost avoidance and investment in ₹. TRANSPIRE works out the payback and the USD equivalent.</li>
       <li>Rough, honest numbers beat none at all.</li>
     </ul>,
@@ -66,7 +70,7 @@ export const submitIdeaTourSteps: TourStep[] = [
   {
     title: "After you submit",
     body: <>
-      <p>Follow your idea’s progress from Home and your Inbox. If an approver needs more detail, it comes back to you as a correction and you resubmit with the history kept.</p>
+      <p>Follow your idea’s progress from Home and your Inbox. If an approver needs more detail, they can edit it themselves or send it back for a correction; you resubmit with the history kept.</p>
       <p>Once it is approved, you will complete a project charter so delivery can begin. Replay this guide any time with <strong>How to submit</strong>.</p>
     </>,
   },

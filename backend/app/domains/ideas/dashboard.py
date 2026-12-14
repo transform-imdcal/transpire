@@ -1,11 +1,12 @@
 """Organisation dashboard for Home, following the URS Home dashboard.
 
-Uses the leaderboard's definitions so the two pages always agree:
+Shares the leaderboard's period and "approved"/"implemented" meanings, but counts more ideas:
 * the period is the current Indian financial year (April to March), counted by submission date;
+* idea counts include every submitted idea, rejected and withdrawn too (drafts are never counted);
 * "approved" and "implemented" (project closed as a success) mean the same thing;
-* value is Finance-validated benefit where a project has any, else the submitted annual estimate,
-  in ₹ lakhs; and the Idea Bank's "show financial estimates" policy hides money from people
-  who aren't Workspace Admins.
+* value is Finance-validated benefit only (never the submitted estimate), in ₹ lakhs; and
+  the Idea Bank's "show financial estimates" policy hides money from people who aren't
+  Workspace Admins.
 """
 
 import uuid
@@ -22,7 +23,6 @@ from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.configuration.models import ConfigurationItem
 from app.domains.ideas.leaderboard import (
     APPROVED_STATUSES,
-    COUNTED_STATUSES,
     _period,
     financial_year_of,
 )
@@ -30,7 +30,7 @@ from app.domains.ideas.models import Idea, IdeaBankPolicy, IdeaStatus
 from app.domains.identity.access import is_workspace_admin
 from app.domains.identity.models import Membership, MembershipStatus
 from app.domains.identity.queries import contributing_membership
-from app.domains.projects.controllers import LAKH, annual_target_lakhs, benefit_totals
+from app.domains.projects.controllers import LAKH, benefit_totals
 from app.domains.projects.models import Project, ProjectBenefitMonth, ProjectStatus
 
 TOP_CATEGORIES = 6
@@ -174,7 +174,8 @@ async def get_dashboard(
                 .outerjoin(Project, Project.idea_id == Idea.id)
                 .where(
                     Idea.tenant_id == tenant_id,
-                    Idea.status.in_(COUNTED_STATUSES),
+                    # Every submitted idea counts, rejected and withdrawn included; drafts don't.
+                    Idea.status != IdeaStatus.DRAFT,
                     Idea.submitted_at >= start,
                     Idea.submitted_at < end,
                     *([Idea.site_id == site_id] if site_id else []),
@@ -255,7 +256,7 @@ async def get_dashboard(
         implemented += project_status == ProjectStatus.SUCCESS.value
         months = months_by_project.get(project_id, []) if project_id else []
         _, validated, _ = benefit_totals(months)
-        value += Decimal(validated) if validated > 0 else annual_target_lakhs(idea)
+        value += Decimal(validated)
         for benefit in months:
             month_key = _month_key(benefit.month)
             plan_by_month[month_key] = plan_by_month.get(month_key, Decimal(0)) + benefit.plan

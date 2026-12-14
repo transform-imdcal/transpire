@@ -97,3 +97,22 @@
 .howToMenu svg { color: var(--blue-deep); }
 .howToMenu small { margin-left: auto; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 .howToMenu button:hover, .howToMenu a:hover, .howToMenu button:focus-visible, .howToMenu a:focus-visible { outline: none; background: var(--hover); }
+
+/* Guide on/off controls (Administration → Learning Center). */
+.guideAdmin { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.adminNote { margin: 0 0 1rem; border: 1px dashed var(--tp-line-strong); border-radius: var(--radius-control); padding: .6rem .85rem; background: var(--panel); color: var(--muted); font-size: var(--tp-text-sm); font-weight: 600; }
+.cardSwitch { display: inline-flex; align-items: center; gap: .5rem; cursor: pointer; color: var(--muted); font-size: var(--tp-text-xs); font-weight: 700; }
+.cardSwitch input { position: absolute; opacity: 0; pointer-events: none; }
+.cardSwitch span { position: relative; width: 2.3rem; height: 1.3rem; flex: none; border-radius: var(--radius-pill); background: var(--tp-line-strong); transition: background .18s var(--ease-out); }
+.cardSwitch span::after { position: absolute; top: .15rem; left: .15rem; width: 1rem; height: 1rem; border-radius: 50%; background: var(--tp-surface); box-shadow: 0 1px 2px oklch(20% .03 250 / .3); content: ""; transition: transform .18s var(--ease-out); }
+.cardSwitch input:checked + span { background: var(--blue); }
+.cardSwitch input:checked + span::after { transform: translateX(1rem); }
+.cardSwitch input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cardSwitch input:disabled + span { opacity: .5; }
+.cardDelete { display: inline-flex; min-height: 2.25rem; cursor: pointer; align-items: center; gap: .35rem; border: 0; border-radius: var(--radius-control); padding: 0 .6rem; background: transparent; color: var(--tp-danger); font: inherit; font-size: var(--tp-text-xs); font-weight: 700; }
+.cardDelete:hover:not(:disabled) { background: var(--tp-danger-soft); }
+.cardDelete:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.cardDelete:disabled { opacity: .5; cursor: wait; }
+.hubEmpty { margin: 0; color: var(--muted); font-size: var(--tp-text-sm); }
+.guideBlocked { display: grid; justify-items: start; gap: .75rem; max-width: 36rem; }
+.guideBlocked p { margin: 0; color: var(--muted); }

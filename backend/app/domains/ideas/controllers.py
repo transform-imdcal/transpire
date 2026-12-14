@@ -31,11 +31,15 @@ from app.domains.ideas.approval_notifications import (
 from app.domains.ideas.approval_routing import (
     activate_next_step,
     approver_label,
+    can_review_edit,
     close_round,
     collapse_steps,
     complete_task,
     instantiate_round,
+    is_submitters_hod,
+    return_to_previous_level,
     stage_levels,
+    transaction_time,
 )
 from app.domains.ideas.charter_defaults import default_oe_lead
 from app.domains.ideas.comments import unanswered_for
@@ -50,6 +54,7 @@ from app.domains.ideas.models import (
     ProjectCharter,
 )
 from app.domains.ideas.repositories import SQLAlchemyIdeaRepository
+from app.domains.ideas.route_flow import route_stages
 from app.domains.ideas.schemas import (
     ApprovalContractPreview,
     ApprovalDecisionCommand,
@@ -499,7 +504,32 @@ async def get_editable_idea(
         await apply_tenant_to_transaction(session, tenant_id)
         idea = await repository.get_editable(session, tenant_id, idea_id, user_id)
         if idea is None:
-            raise IdeaNotFoundError
+            # Approvers and the submitter's HoD open the same form to correct an idea that
+            # is in approval; they save with PUT /ideas/{id}/review-edit.
+            idea = await session.scalar(
+                select(Idea).where(
+                    Idea.tenant_id == tenant_id,
+                    Idea.id == idea_id,
+                    Idea.status == IdeaStatus.SUBMITTED,
+                )
+            )
+            if idea is None:
+                raise IdeaNotFoundError
+            stages = list(
+                (
+                    await session.scalars(
+                        select(IdeaApprovalStage).where(
+                            IdeaApprovalStage.tenant_id == tenant_id,
+                            IdeaApprovalStage.idea_id == idea_id,
+                        )
+                    )
+                ).all()
+            )
+            if not can_review_edit(
+                idea, stages, user_id, await is_submitters_hod(session, idea, user_id)
+            ):
+                raise IdeaNotFoundError
+            return _editable_record(idea).model_copy(update={"edit_mode": "reviewer"})
         correction_reason = await session.scalar(
             select(IdeaApprovalStage.decision_comment)
             .where(
@@ -664,7 +694,7 @@ async def _idea_stage_levels(session: AsyncSession, idea: Idea) -> list[int]:
     if idea.workflow_version_id is None:
         return []
     version = await session.get(WorkflowVersion, idea.workflow_version_id)
-    return stage_levels(version.stages) if version else []
+    return stage_levels(route_stages(idea, version))
 
 
 def _level_of(levels: list[int], stage_order: int) -> int:
@@ -696,7 +726,9 @@ async def get_idea_summary(
                 )
             ).all()
         )
-        manager = can_manage_idea(idea, stages, user_id, roles)
+        manager = can_manage_idea(idea, stages, user_id, roles) or (
+            idea.status == IdeaStatus.SUBMITTED and await is_submitters_hod(session, idea, user_id)
+        )
         if not manager and idea.status not in BANK_STATUSES:
             raise IdeaAccessError
         levels = await _idea_stage_levels(session, idea)
@@ -884,6 +916,7 @@ async def get_catalog(
                     )
                     for index, stage in enumerate(version.stages)
                 ],
+                flow=list(version.flow or []),
             )
         return IdeaSubmissionCatalog(
             sites=grouped["site"],
@@ -1132,9 +1165,19 @@ async def get_idea_detail(
         is_submitter = idea.submitter_user_id == user_id
         # The full record ignores the Idea Bank visibility policy, so it is limited to the people who
         # manage the idea. Everyone else reads the policy-filtered summary (get_idea_summary).
-        if not can_manage_idea(idea, stages, user_id, roles):
+        hod = idea.status == IdeaStatus.SUBMITTED and await is_submitters_hod(
+            session, idea, user_id
+        )
+        if not (can_manage_idea(idea, stages, user_id, roles) or hod):
             raise IdeaAccessError
         levels = await _idea_stage_levels(session, idea)
+        latest_round = max((stage.round_number for stage in stages), default=0)
+        admin = is_workspace_admin(roles)
+        reversible = admin and idea.status in {
+            IdeaStatus.SUBMITTED,
+            IdeaStatus.REJECTED,
+            IdeaStatus.NEEDS_CORRECTION,
+        }
         charter = await session.scalar(
             select(ProjectCharter).where(
                 ProjectCharter.tenant_id == tenant_id,
@@ -1216,6 +1259,14 @@ async def get_idea_detail(
                     due_at=stage.due_at,
                     actioned_at=stage.actioned_at,
                     is_actionable=stage.assignee_user_id == user_id and stage.status == "pending",
+                    origin=stage.origin,
+                    is_reversible=reversible
+                    and stage.round_number == latest_round
+                    and stage.status in ("approve", "reject", "needs_correction")
+                    and (
+                        idea.status != IdeaStatus.NEEDS_CORRECTION
+                        or stage.status == "needs_correction"
+                    ),
                 )
                 for stage in stages
             ],
@@ -1229,6 +1280,7 @@ async def get_idea_detail(
             and idea.status != IdeaStatus.CHARTER_SUBMITTED,
             can_edit_idea=is_submitter
             and idea.status in {IdeaStatus.DRAFT, IdeaStatus.NEEDS_CORRECTION},
+            can_review_edit=can_review_edit(idea, stages, user_id, hod),
             correction_reason=correction_reason,
         )
 
@@ -1318,10 +1370,23 @@ async def decide_approval_stage(
         unanswered = await unanswered_for(session, idea, user_id, stage.round_number)
         if unanswered and not command.acknowledge_comments:
             raise CommentsNeedReviewError(unanswered)
-        now = datetime.now(UTC)
+        now = await transaction_time(session)
         stage.status = command.decision
         stage.decision_comment = command.comment.strip() or None
         stage.actioned_at = now
+        returned_to: list[str] = []
+        if command.decision == "needs_correction":
+            # A correction goes back one level: the approvers below can edit and approve
+            # again. Only the first level sends it back to the submitter.
+            version = (
+                await session.get(WorkflowVersion, idea.workflow_version_id)
+                if idea.workflow_version_id
+                else None
+            )
+            returned_to = [
+                task.assignee_name or "an approver"
+                for task in await return_to_previous_level(session, idea, version, stage, now)
+            ]
         if command.decision == "approve":
             step_complete = await complete_task(session, stage, now)
             version = (
@@ -1343,7 +1408,7 @@ async def decide_approval_stage(
             )
             if step_complete and not more_steps:
                 await complete_approval(session, tenant_id, idea, settings)
-        else:
+        elif not returned_to:
             idea.status = (
                 IdeaStatus.NEEDS_CORRECTION
                 if command.decision == "needs_correction"
@@ -1353,7 +1418,11 @@ async def decide_approval_stage(
             await notify_submitter_of_decision(session, idea, stage, command.decision, settings)
         action_label = {
             "approve": "approved",
-            "needs_correction": "returned for correction",
+            "needs_correction": (
+                f"returned to {', '.join(dict.fromkeys(returned_to))} for correction"
+                if returned_to
+                else "returned to the submitter for correction"
+            ),
             "reject": "rejected",
         }[command.decision]
         record_audit_event(
@@ -1371,6 +1440,8 @@ async def decide_approval_stage(
                 "stage_order": stage.stage_order,
                 "stage_name": stage.stage_name,
                 "comment": command.comment.strip(),
+                "returned_to": list(dict.fromkeys(returned_to)),
+                "idea_status": idea.status.value,
             },
         )
         await session.flush()

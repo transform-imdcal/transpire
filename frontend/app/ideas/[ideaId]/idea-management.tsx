@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CheckCircle2, Circle, Clock3, Forward, Route, RotateCcw, Search, Send, ShieldCheck, X, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, Circle, Clock3, Forward, Pencil, Route, RotateCcw, Search, Send, ShieldCheck, Undo2, UserPlus, X, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { TenantLink as Link } from "@/components/app/tenant-link";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -10,12 +10,12 @@ import { apiRequest } from "@/lib/api";
 import styles from "./idea-detail.module.css";
 import { ReviewComments } from "./review-comments";
 
-type ApprovalStage = { id: string; round_number: number; stage_order: number; level?: number | null; stage_name: string; assignee_name: string | null; assignee_email: string | null; resolution_note?: string | null; sla_hours: number; status: string; decision_comment: string | null; due_at: string | null; actioned_at: string | null; is_actionable: boolean };
+type ApprovalStage = { id: string; round_number: number; stage_order: number; level?: number | null; stage_name: string; assignee_name: string | null; assignee_email: string | null; resolution_note?: string | null; sla_hours: number; status: string; decision_comment: string | null; due_at: string | null; actioned_at: string | null; is_actionable: boolean; origin?: string; is_reversible?: boolean };
 type Delegate = { membership_id: string; display_name: string; email: string; status: "active" | "pending" };
 const MIN_REASON = 10;
 export type ManagedIdea = {
   id: string; status: string; submitter_name: string; approval_stages: ApprovalStage[]; charter_available: boolean;
-  charter: { status: string } | null; can_edit_charter: boolean; can_edit_idea: boolean; correction_reason: string | null; project_id: string | null;
+  charter: { status: string } | null; can_edit_charter: boolean; can_edit_idea: boolean; can_review_edit?: boolean; correction_reason: string | null; project_id: string | null;
 };
 
 /**
@@ -42,25 +42,26 @@ export function useIdeaManagement(ideaId: string, enabled: boolean, onChanged: (
 
   const actionable = idea?.approval_stages.find((stage) => stage.is_actionable) ?? null;
 
-  const delegateTask = async () => {
+  const delegateTask = async (adding: boolean) => {
     if (!idea || !actionable || !delegate || comment.trim().length < MIN_REASON) return;
     setBusy(true); setError("");
+    const failure = adding ? "The approver could not be added." : "The approval could not be delegated.";
     try {
-      const response = await apiRequest(`/ideas/${idea.id}/approvals/${actionable.id}/delegate`, { method: "POST", body: JSON.stringify({ membership_id: delegate.membership_id, reason: comment }) });
+      const response = await apiRequest(`/ideas/${idea.id}/approvals/${actionable.id}/${adding ? "add-approver" : "delegate"}`, { method: "POST", body: JSON.stringify({ membership_id: delegate.membership_id, reason: comment }) });
       const body = await response.json().catch(() => null) as ManagedIdea | { detail?: unknown } | null;
       const detail = (body as { detail?: unknown } | null)?.detail;
-      if (!response.ok) throw new Error(typeof detail === "string" ? detail : Array.isArray(detail) ? String((detail[0] as { msg?: string })?.msg ?? "").replace(/^Value error, /, "") || "The approval could not be delegated." : "The approval could not be delegated.");
+      if (!response.ok) throw new Error(errorText(detail, failure));
       setIdea(body as ManagedIdea);
-      setNotice(`Delegated to ${delegate.display_name}. They have been asked to decide, with your reason.`);
+      setNotice(adding ? `${delegate.display_name} has been added to this step. You both need to approve before it moves on.` : `Delegated to ${delegate.display_name}. They have been asked to decide, with your reason.`);
       setDecision(""); setComment(""); setDelegate(null);
       onChanged();
-    } catch (caught) { setError(caught instanceof Error ? caught.message : "The approval could not be delegated."); }
+    } catch (caught) { setError(caught instanceof Error ? caught.message : failure); }
     finally { setBusy(false); }
   };
 
   const decide = async (acknowledgeComments = false) => {
     if (!idea || !actionable || !decision) return;
-    if (decision === "delegate") return delegateTask();
+    if (decision === "delegate" || decision === "add_approver") return delegateTask(decision === "add_approver");
     setBusy(true); setError("");
     try {
       const response = await apiRequest(`/ideas/${idea.id}/approvals/${actionable.id}`, { method: "POST", body: JSON.stringify({ decision, comment, acknowledge_comments: acknowledgeComments }) });
@@ -73,14 +74,30 @@ export function useIdeaManagement(ideaId: string, enabled: boolean, onChanged: (
       }
       if (!response.ok) throw new Error(typeof detail === "string" ? detail : "The approval decision could not be saved.");
       setIdea(body as ManagedIdea);
-      setNotice(decision === "approve" ? "Approval recorded. The idea has moved to its next stage." : "Your decision and reason are recorded.");
+      const after = body as ManagedIdea;
+      setNotice(decision === "approve" ? "Approval recorded. The idea has moved to its next stage." : decision === "needs_correction" ? (after.status === "needs_correction" ? "Sent back to the submitter for correction, with your reason." : "Sent back to the previous approver for correction, with your reason.") : "Your decision and reason are recorded.");
       setDecision(""); setComment(""); setCommentsToConfirm(0); setCommentsKey((value) => value + 1);
       onChanged();
     } catch (caught) { setError(caught instanceof Error ? caught.message : "The approval decision could not be saved."); }
     finally { setBusy(false); }
   };
 
-  return { idea, actionable, decision, setDecision, comment, setComment, busy, error, setError, notice, setNotice, commentsToConfirm, setCommentsToConfirm, commentsKey, decide, delegate, setDelegate };
+  const reverse = async (stage: ApprovalStage, reason: string) => {
+    if (!idea) return false;
+    setBusy(true); setError("");
+    try {
+      const response = await apiRequest(`/ideas/${idea.id}/approvals/${stage.id}/reverse`, { method: "POST", body: JSON.stringify({ reason }) });
+      const body = await response.json().catch(() => null) as ManagedIdea | { detail?: unknown } | null;
+      if (!response.ok) throw new Error(errorText((body as { detail?: unknown } | null)?.detail, "The decision could not be reversed."));
+      setIdea(body as ManagedIdea);
+      setNotice(`Decision reversed. ${stage.assignee_name ?? "The approver"} has been asked to decide again.`);
+      onChanged();
+      return true;
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "The decision could not be reversed."); return false; }
+    finally { setBusy(false); }
+  };
+
+  return { idea, actionable, decision, setDecision, comment, setComment, busy, error, setError, notice, setNotice, commentsToConfirm, setCommentsToConfirm, commentsKey, decide, delegate, setDelegate, reverse };
 }
 export type IdeaManagement = ReturnType<typeof useIdeaManagement>;
 
@@ -90,7 +107,11 @@ export function NextStepBanner({ management }: { management: IdeaManagement }) {
   if (!idea) return null;
   let tone: "action" | "warning" | "info" = "action";
   let title = ""; let body = ""; let action: ReactNode = null;
-  if (actionable) {
+  if (actionable && actionable.origin === "returned") {
+    tone = "warning"; title = `Sent back to you for correction: ${actionable.stage_name}`;
+    body = `${(actionable.resolution_note ?? "").replace(/^Returned by /, "").replace(" for correction: ", " asks: ")} Edit the idea if needed, then approve it again.`;
+    action = idea.can_review_edit ? <Link href={`/ideas/new/v2?resume=${idea.id}`}>Edit idea<Pencil size={16} aria-hidden="true" /></Link> : <a href="#approval">Review and decide<ArrowRight size={16} aria-hidden="true" /></a>;
+  } else if (actionable) {
     title = `Your decision is needed: ${actionable.stage_name}`;
     body = actionable.due_at ? `Please decide by ${formatDate(actionable.due_at)}. Read the idea below, then record your decision.` : "Read the idea below, then record your decision.";
     action = <a href="#approval">Review and decide<ArrowRight size={16} aria-hidden="true" /></a>;
@@ -127,8 +148,11 @@ export function NextStepBanner({ management }: { management: IdeaManagement }) {
 
 /** The decision form (for the assigned approver), the full route, and review comments. */
 export function ApprovalSection({ management }: { management: IdeaManagement }) {
-  const { idea, actionable, decision, setDecision, comment, setComment, busy, error, setError, notice, setNotice, commentsToConfirm, setCommentsToConfirm, commentsKey, decide, delegate, setDelegate } = management;
-  const delegating = decision === "delegate";
+  const { idea, actionable, decision, setDecision, comment, setComment, busy, error, setError, notice, setNotice, commentsToConfirm, setCommentsToConfirm, commentsKey, decide, delegate, setDelegate, reverse } = management;
+  const [reversing, setReversing] = useState<ApprovalStage | null>(null);
+  const [reverseReason, setReverseReason] = useState("");
+  const adding = decision === "add_approver";
+  const delegating = decision === "delegate" || adding;
   const reasonShort = comment.trim().length < MIN_REASON;
   const canConfirm = Boolean(decision) && !busy && (delegating ? Boolean(delegate) && !reasonShort : decision === "approve" || Boolean(comment.trim()));
   if (!idea || !idea.approval_stages.length) return null;
@@ -139,18 +163,30 @@ export function ApprovalSection({ management }: { management: IdeaManagement }) 
       <div className={styles.decisionPanel}>
         <fieldset className={styles.decisionChoices}><legend className={styles.srOnly}>Decision</legend>
           <button type="button" data-choice="approve" data-selected={decision === "approve"} aria-pressed={decision === "approve"} onClick={() => setDecision("approve")}><CheckCircle2 size={18} /><span><strong>Approve</strong><small>Move to the next stage</small></span></button>
-          <button type="button" data-choice="needs_correction" data-selected={decision === "needs_correction"} aria-pressed={decision === "needs_correction"} onClick={() => setDecision("needs_correction")}><RotateCcw size={18} /><span><strong>Needs correction</strong><small>Return with a reason</small></span></button>
+          <button type="button" data-choice="needs_correction" data-selected={decision === "needs_correction"} aria-pressed={decision === "needs_correction"} onClick={() => setDecision("needs_correction")}><RotateCcw size={18} /><span><strong>Needs correction</strong><small>Back to the previous approver</small></span></button>
           <button type="button" data-choice="reject" data-selected={decision === "reject"} aria-pressed={decision === "reject"} onClick={() => setDecision("reject")}><XCircle size={18} /><span><strong>Reject</strong><small>End this approval journey</small></span></button>
-          <button type="button" data-choice="delegate" data-selected={delegating} aria-pressed={delegating} onClick={() => setDecision("delegate")}><Forward size={18} /><span><strong>Delegate</strong><small>Needs a higher or other approver</small></span></button>
+          <button type="button" data-choice="delegate" data-selected={delegating} aria-pressed={delegating} onClick={() => setDecision("delegate")}><Forward size={18} /><span><strong>Delegate</strong><small>Hand it to someone else</small></span></button>
+          <button type="button" data-choice="add_approver" data-selected={adding} aria-pressed={adding} onClick={() => setDecision("add_approver")}><UserPlus size={18} /><span><strong>Add approver</strong><small>You both approve this step</small></span></button>
         </fieldset>
-        {delegating ? <DelegatePicker ideaId={idea.id} stageId={actionable.id} chosen={delegate} onChoose={setDelegate} /> : null}
-        <label>{delegating ? "Reason for delegating" : "Decision comment"} {decision === "approve" ? <span>Optional</span> : <span>Required</span>}<textarea value={comment} onChange={(event) => setComment(event.target.value)} rows={3} placeholder={decision === "approve" ? "Record any conditions or guidance for the next stage." : delegating ? "Why this needs their decision, e.g. the investment is above your approval limit." : "Explain exactly what should be corrected or why the idea cannot proceed."} /></label>
+        {delegating ? <DelegatePicker ideaId={idea.id} stageId={actionable.id} chosen={delegate} onChoose={setDelegate} adding={adding} /> : null}
+        <label>{adding ? "Why they should approve too" : decision === "delegate" ? "Reason for delegating" : "Decision comment"} {decision === "approve" ? <span>Optional</span> : <span>Required</span>}<textarea value={comment} onChange={(event) => setComment(event.target.value)} rows={3} placeholder={decision === "approve" ? "Record any conditions or guidance for the next stage." : adding ? "e.g. The investment needs Finance sign-off as well as mine." : delegating ? "Why this needs their decision, e.g. the investment is above your approval limit." : "Explain exactly what should be corrected or why the idea cannot proceed."} /></label>
         {delegating && comment.trim() && reasonShort ? <p className={styles.delegateHint}>Add a little more: at least {MIN_REASON} characters.</p> : null}
-        <button className={styles.primaryButton} type="button" disabled={!canConfirm} onClick={() => void decide()}>{busy ? (delegating ? "Delegating" : "Recording decision") : delegating ? `Delegate${delegate ? ` to ${delegate.display_name}` : ""}` : "Confirm decision"}{delegating ? <Forward size={16} /> : <Send size={16} />}</button>
+        <button className={styles.primaryButton} type="button" disabled={!canConfirm} onClick={() => void decide()}>{busy ? (adding ? "Adding" : delegating ? "Delegating" : "Recording decision") : adding ? `Add${delegate ? ` ${delegate.display_name}` : " approver"}` : delegating ? `Delegate${delegate ? ` to ${delegate.display_name}` : ""}` : "Confirm decision"}{adding ? <UserPlus size={16} /> : delegating ? <Forward size={16} /> : <Send size={16} />}</button>
+        {idea.can_review_edit ? <p className={styles.delegateHint}>Something to fix? <Link href={`/ideas/new/v2?resume=${idea.id}`}>Edit the idea</Link> yourself, then decide. Edits are recorded in the audit log.</p> : null}
+      </div>
+    </SectionCard> : idea.can_review_edit ? <p className={styles.reviewEditNote}><Pencil size={15} aria-hidden="true" />As an approver of this idea you can <Link href={`/ideas/new/v2?resume=${idea.id}`}>edit it</Link> while it is in approval.</p> : null}
+    {reversing ? <SectionCard icon={<Undo2 size={17} />} title={`Reverse ${reversing.assignee_name ?? "this"}'s decision`} description={`${stageStatuses[reversing.status]?.label ?? reversing.status} at ${reversing.stage_name}. The step goes back to ${reversing.assignee_name ?? "the same approver"}; anything decided after it is undone.`} tinted>
+      <div className={styles.decisionPanel}>
+        <label>Reason for reversing <span>Required</span><textarea value={reverseReason} rows={3} onChange={(event) => setReverseReason(event.target.value)} placeholder="e.g. Approved by mistake; the approver asked for it to be reopened." /></label>
+        {reverseReason.trim() && reverseReason.trim().length < MIN_REASON ? <p className={styles.delegateHint}>Add a little more: at least {MIN_REASON} characters.</p> : null}
+        <div className={styles.reverseActions}>
+          <button type="button" className={styles.secondaryButton} onClick={() => { setReversing(null); setReverseReason(""); }}>Cancel</button>
+          <button type="button" className={styles.primaryButton} disabled={busy || reverseReason.trim().length < MIN_REASON} onClick={() => void reverse(reversing, reverseReason.trim()).then((done) => { if (done) { setReversing(null); setReverseReason(""); } })}>{busy ? "Reversing" : "Reverse decision"}<Undo2 size={16} /></button>
+        </div>
       </div>
     </SectionCard> : null}
     <SectionCard icon={<Route size={17} />} title="Approval route and decisions" meta={routeSummary(idea.approval_stages)}>
-      <RouteTable stages={idea.approval_stages} />
+      <RouteTable stages={idea.approval_stages} onReverse={(stage) => { setReversing(stage); setReverseReason(""); }} />
     </SectionCard>
     <div className={styles.reviewComments}><ReviewComments ideaId={idea.id} refreshKey={commentsKey} /></div>
     <ConfirmDialog open={commentsToConfirm > 0} tone="default" title="Some comments have no reply from you" description={`${commentsToConfirm} review comment${commentsToConfirm === 1 ? " is" : "s are"} still waiting for your reply. You can reply first, or record your decision anyway.`} confirmLabel="Record decision anyway" busyLabel="Recording decision" busy={busy} onClose={() => setCommentsToConfirm(0)} onConfirm={() => void decide(true)} />
@@ -158,7 +194,7 @@ export function ApprovalSection({ management }: { management: IdeaManagement }) 
 }
 
 /** Search people this approver can hand the task to. */
-function DelegatePicker({ ideaId, stageId, chosen, onChoose }: { ideaId: string; stageId: string; chosen: Delegate | null; onChoose: (person: Delegate | null) => void }) {
+function DelegatePicker({ ideaId, stageId, chosen, onChoose, adding = false }: { ideaId: string; stageId: string; chosen: Delegate | null; onChoose: (person: Delegate | null) => void; adding?: boolean }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Delegate[]>([]);
   const [state, setState] = useState<"idle" | "done" | "error">("idle");
@@ -180,7 +216,7 @@ function DelegatePicker({ ideaId, stageId, chosen, onChoose }: { ideaId: string;
     <button type="button" onClick={() => onChoose(null)}>Change</button>
   </div>;
   return <div className={styles.delegatePick}>
-    <label htmlFor="delegate-search">Delegate to</label>
+    <label htmlFor="delegate-search">{adding ? "Add as approver" : "Delegate to"}</label>
     <div className={styles.delegateSearch}>
       <Search size={15} aria-hidden="true" />
       <input id="delegate-search" value={query} autoComplete="off" placeholder="Name or email" onChange={(event) => setQuery(event.target.value)} />
@@ -189,17 +225,17 @@ function DelegatePicker({ ideaId, stageId, chosen, onChoose }: { ideaId: string;
     {!short && state === "done" && results.length ? <ul className={styles.delegateResults} role="listbox" aria-label="People you can delegate to">{results.map((person) => <li key={person.membership_id}><button type="button" role="option" aria-selected={false} onClick={() => { onChoose(person); setQuery(""); setResults([]); }}>
       <strong>{person.display_name}</strong><small>{person.email}{person.status === "pending" ? " · Invited, not signed in yet" : ""}</small>
     </button></li>)}</ul> : null}
-    <p className={styles.delegateHint} aria-live="polite">{state === "error" ? "People search is unavailable. Check the connection, then try again." : !short && state === "done" && !results.length ? "No one found. People already on this step, and the submitter, can't be chosen." : "They get the idea with your reason and decide in your place. You can't take it back afterwards."}</p>
+    <p className={styles.delegateHint} aria-live="polite">{state === "error" ? "People search is unavailable. Check the connection, then try again." : !short && state === "done" && !results.length ? "No one found. People already on this step, and the submitter, can't be chosen." : adding ? "They get the idea with your reason. The step completes once you and they have both approved." : "They get the idea with your reason and decide in your place. You can't take it back afterwards."}</p>
   </div>;
 }
 
 /** One row per step; the latest round is shown and earlier rounds fold away beneath it. */
-function RouteTable({ stages }: { stages: ApprovalStage[] }) {
+function RouteTable({ stages, onReverse }: { stages: ApprovalStage[]; onReverse: (stage: ApprovalStage) => void }) {
   const latest = Math.max(...stages.map((stage) => stage.round_number));
   const current = stages.filter((stage) => stage.round_number === latest);
   const earlier = stages.filter((stage) => stage.round_number < latest);
   return <div className={styles.routeWrap}>
-    <StageTable stages={current} caption={latest > 1 ? `Round ${latest}` : "Approval route"} />
+    <StageTable stages={current} caption={latest > 1 ? `Round ${latest}` : "Approval route"} onReverse={onReverse} />
     {earlier.length ? <details className={styles.earlierRounds}>
       <summary>Earlier rounds ({latest - 1})</summary>
       {Array.from({ length: latest - 1 }, (_, index) => latest - 1 - index).map((round) => <StageTable key={round} caption={`Round ${round}`} stages={earlier.filter((stage) => stage.round_number === round)} />)}
@@ -207,7 +243,7 @@ function RouteTable({ stages }: { stages: ApprovalStage[] }) {
   </div>;
 }
 
-function StageTable({ stages, caption }: { stages: ApprovalStage[]; caption: string }) {
+function StageTable({ stages, caption, onReverse }: { stages: ApprovalStage[]; caption: string; onReverse?: (stage: ApprovalStage) => void }) {
   const ordersByLevel = new Map<number, Set<number>>();
   for (const stage of stages) if (stage.level != null) ordersByLevel.set(stage.level, (ordersByLevel.get(stage.level) ?? new Set()).add(stage.stage_order));
   const parallel = new Set([...ordersByLevel].filter(([, orders]) => orders.size > 1).map(([level]) => level));
@@ -216,12 +252,13 @@ function StageTable({ stages, caption }: { stages: ApprovalStage[]; caption: str
     <thead><tr><th scope="col">Step</th><th scope="col">Approver</th><th scope="col">Decision</th><th scope="col">Date</th><th scope="col">Comment</th></tr></thead>
     <tbody>{[...stages].sort((a, b) => a.stage_order - b.stage_order).map((stage) => {
       const delegatedNote = stage.status === "delegated" ? `${stage.resolution_note ?? "Delegated."} Reason: ${stage.decision_comment ?? ""}` : null;
-      const arrivedByDelegation = stage.resolution_note?.startsWith("Delegated by ") && !stage.decision_comment ? stage.resolution_note : null;
-      const note = delegatedNote || stage.decision_comment || arrivedByDelegation || (["skipped", "reassigned", "superseded"].includes(stage.status) ? stage.resolution_note : null);
+      const arrivedByHandoff = stage.origin && stage.origin !== "route" && !stage.decision_comment ? stage.resolution_note : null;
+      const reversedNote = stage.status === "reversed" ? [stage.decision_comment, stage.resolution_note].filter(Boolean).join(" · ") : null;
+      const note = reversedNote || delegatedNote || stage.decision_comment || arrivedByHandoff || (["skipped", "reassigned", "superseded", "cancelled"].includes(stage.status) ? stage.resolution_note : null);
       return <tr key={stage.id} data-status={stage.status}>
         <th scope="row" data-label="Step"><span className={styles.stepNo}>{stage.level ?? stage.stage_order}</span>{stage.stage_name}{parallel.has(stage.level ?? -1) ? <small>Runs in parallel with the other step {stage.level}</small> : null}</th>
         <td data-label="Approver">{stage.assignee_name ? <>{stage.assignee_name}<small>{stage.assignee_email}</small></> : <span className={styles.muted}>Assigned when this step starts</span>}</td>
-        <td data-label="Decision"><StageStatusPill status={stage.status} /></td>
+        <td data-label="Decision"><StageStatusPill status={stage.status} />{stage.origin && stage.origin !== "route" ? <small>{originLabels[stage.origin] ?? ""}</small> : null}{stage.is_reversible && onReverse ? <button type="button" className={styles.reverseButton} onClick={() => onReverse(stage)}><Undo2 size={13} aria-hidden="true" />Reverse</button> : null}</td>
         <td data-label="Date">{stage.actioned_at ? formatDate(stage.actioned_at) : stage.due_at ? `Due ${formatDate(stage.due_at)}` : <span className={styles.muted}>{stage.sla_hours} h target</span>}</td>
         <td data-label="Comment">{note ? <span className={styles.comment}>{note}</span> : <span className={styles.muted}>None</span>}</td>
       </tr>;
@@ -231,11 +268,17 @@ function StageTable({ stages, caption }: { stages: ApprovalStage[]; caption: str
 
 function routeSummary(stages: ApprovalStage[]) {
   const latest = Math.max(...stages.map((stage) => stage.round_number));
-  const current = stages.filter((stage) => stage.round_number === latest && !["reassigned", "superseded", "delegated"].includes(stage.status));
+  const current = stages.filter((stage) => stage.round_number === latest && !["reassigned", "superseded", "delegated", "reversed", "cancelled"].includes(stage.status));
   const approved = current.filter((stage) => stage.status === "approve").length;
   return `${approved} of ${current.length} step${current.length === 1 ? "" : "s"} approved${latest > 1 ? ` · round ${latest}` : ""}`;
 }
 
-const stageStatuses: Record<string, { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger"; Icon: typeof Circle }> = { waiting: { label: "Upcoming", tone: "neutral", Icon: Circle }, pending: { label: "Pending", tone: "warning", Icon: Clock3 }, approve: { label: "Approved", tone: "success", Icon: CheckCircle2 }, needs_correction: { label: "Correction requested", tone: "warning", Icon: RotateCcw }, reject: { label: "Rejected", tone: "danger", Icon: XCircle }, cancelled: { label: "Not reached", tone: "neutral", Icon: Circle }, skipped: { label: "Skipped", tone: "neutral", Icon: Circle }, superseded: { label: "Closed by another approver", tone: "neutral", Icon: Circle }, reassigned: { label: "Reassigned", tone: "neutral", Icon: RotateCcw }, delegated: { label: "Delegated", tone: "info", Icon: Forward } };
+const stageStatuses: Record<string, { label: string; tone: "neutral" | "info" | "success" | "warning" | "danger"; Icon: typeof Circle }> = { waiting: { label: "Upcoming", tone: "neutral", Icon: Circle }, pending: { label: "Pending", tone: "warning", Icon: Clock3 }, approve: { label: "Approved", tone: "success", Icon: CheckCircle2 }, needs_correction: { label: "Correction requested", tone: "warning", Icon: RotateCcw }, reject: { label: "Rejected", tone: "danger", Icon: XCircle }, cancelled: { label: "Not reached", tone: "neutral", Icon: Circle }, skipped: { label: "Skipped", tone: "neutral", Icon: Circle }, superseded: { label: "Closed by another approver", tone: "neutral", Icon: Circle }, reassigned: { label: "Reassigned", tone: "neutral", Icon: RotateCcw }, delegated: { label: "Delegated", tone: "info", Icon: Forward }, reversed: { label: "Reversed by admin", tone: "neutral", Icon: Undo2 } };
+const originLabels: Record<string, string> = { delegated: "Delegated to them", added: "Added approver", returned: "Returned for correction", reopened: "Reopened by admin" };
+function errorText(detail: unknown, fallback: string) {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return String((detail[0] as { msg?: string })?.msg ?? "").replace(/^Value error, /, "") || fallback;
+  return fallback;
+}
 function StageStatusPill({ status }: { status: string }) { const entry = stageStatuses[status] ?? { label: status, tone: "neutral" as const, Icon: Circle }; return <StatusPill tone={entry.tone} icon={<entry.Icon size={14} aria-hidden="true" />}>{entry.label}</StatusPill>; }
 function formatDate(value: string) { return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(value)); }

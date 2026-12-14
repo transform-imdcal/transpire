@@ -38,7 +38,7 @@
                     <td class="m-pad" style="padding:40px 44px 0;">
                       <span style="display:inline-block;padding:5px 12px;border-radius:999px;background:#e8f3fa;color:#006fae;font-size:12px;font-weight:700;letter-spacing:.2px;">{% block badge %}TRANSPIRE{% endblock %}</span>
                       <h1 class="m-title" style="margin:18px 0 0;font-size:32px;line-height:38px;font-weight:800;letter-spacing:-.8px;color:#0c2340;">{% block title %}{% endblock %}</h1>
-                      <div style="margin:14px 0 0;font-size:16px;line-height:25px;color:#4a6175;">{% block intro %}{% endblock %}</div>
+                      <div style="margin:14px 0 0;font-size:16px;line-height:25px;color:#4a6175;">{% if custom_intro is defined and custom_intro %}{{ custom_intro }}{% else %}{% block intro %}{% endblock %}{% endif %}</div>
                     </td>
                   </tr>
                   <tr>

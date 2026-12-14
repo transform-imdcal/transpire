@@ -4,12 +4,14 @@ One copy under ``learning/{guide}/{file}`` serves every workspace.
 
 * Viewers: signed-in users are sent to a signed S3 link (like attachment previews), so the
   video streams straight from the bucket and never passes through the API.
+* Workspace Admins turn guides off for their workspace, or delete them from it (restorable).
 * Platform administrators upload new versions from Administration → Learning media: the
   browser posts the file straight to S3 with a signed form, then the API checks it.
 
 Only the guides and files in ``catalog`` can be reached: keys are never built from free text.
 """
 
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Request, status
@@ -19,21 +21,27 @@ from app.core.config import Settings
 from app.core.storage import Storage, StorageNotConfiguredError, get_storage
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.audit.controllers import record_audit_event
+from app.domains.identity.access import is_workspace_admin
 from app.domains.identity.dependencies import (
     AuthenticatedIdentity,
     PlatformAdminIdentity,
     SessionDependency,
     SettingsDependency,
+    TenantAdminIdentity,
     TenantDependency,
 )
+from app.domains.learning.availability import guide_hidden, guide_states, set_guide_state
 from app.domains.learning.catalog import GUIDES, MEDIA_FILES, MediaSpec, media_key, media_spec
 from app.domains.learning.schemas import (
     LearningGuideMedia,
+    LearningGuideStateCommand,
+    LearningGuideStates,
     LearningMediaFile,
     LearningMediaList,
     LearningUploadCommand,
     LearningUploadForm,
 )
+from app.domains.tenants.models import Tenant
 
 router = APIRouter(tags=["learning"])
 
@@ -56,14 +64,72 @@ def _known(settings: Settings, guide: str, file: str) -> tuple[str, MediaSpec]:
     return found[0], spec
 
 
+async def _tenant(session: SessionDependency, tenant_id: uuid.UUID) -> Tenant | None:
+    async with session.begin():
+        await apply_tenant_to_transaction(session, tenant_id)
+        return await session.get(Tenant, tenant_id)
+
+
+@router.get("/learning/guides", response_model=LearningGuideStates)
+async def read_guide_states(
+    _: AuthenticatedIdentity, tenant: TenantDependency, session: SessionDependency
+) -> LearningGuideStates:
+    return LearningGuideStates(states=guide_states(await _tenant(session, tenant.tenant_id)))
+
+
+@router.put("/admin/learning/guides/{guide}", response_model=LearningGuideStates)
+async def change_guide_state(
+    guide: GuideName,
+    command: LearningGuideStateCommand,
+    identity: TenantAdminIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> LearningGuideStates:
+    """Turn a guide off or on for this workspace, delete it from the workspace, or restore it."""
+    if guide not in GUIDES:
+        raise HTTPException(404, "Guide not found.")
+    async with session.begin():
+        await apply_tenant_to_transaction(session, tenant.tenant_id)
+        row = await session.get(Tenant, tenant.tenant_id)
+        if row is None:
+            raise HTTPException(404, "Workspace not found.")
+        before = set_guide_state(row, guide, command.state)
+        if before != command.state:
+            verb = {
+                "on": "restored" if before == "deleted" else "turned on",
+                "off": "turned off",
+                "deleted": "deleted",
+            }[command.state]
+            record_audit_event(
+                session,
+                tenant_id=tenant.tenant_id,
+                actor_user_id=identity.user.id,
+                subject_user_id=None,
+                event_type=f"learning_guide.{command.state}",
+                entity_type="learning_guide",
+                entity_id=None,
+                entity_reference=guide,
+                summary=f"{identity.user.display_name} {verb} the {guide} guide",
+                details={"guide": guide, "from": before, "to": command.state},
+            )
+        states = guide_states(row)
+    return LearningGuideStates(states=states)
+
+
 @router.get("/learning-media/{guide}/{file}", response_model=None)
 async def open_learning_media(
     guide: GuideName,
     file: FileName,
     identity: AuthenticatedIdentity,
+    tenant: TenantDependency,
     settings: SettingsDependency,
+    session: SessionDependency,
 ) -> Response:
     key, spec = _known(settings, guide, file)
+    if not is_workspace_admin(identity.roles) and guide_hidden(
+        await _tenant(session, tenant.tenant_id), guide
+    ):
+        raise HTTPException(404, "Guide file not found.")
     storage = _storage(settings)
     url = await storage.media_url(key, spec.content_type, settings.learning_media_url_seconds)
     if url:
@@ -128,6 +194,37 @@ async def begin_learning_upload(
         upload_path=f"/platform/learning-media/{guide}/{file}/content",
     )
     return LearningUploadForm(target=form.target, url=form.url, fields=form.fields)
+
+
+@router.delete("/platform/learning-media/{guide}/{file}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_learning_media(
+    guide: GuideName,
+    file: FileName,
+    identity: PlatformAdminIdentity,
+    tenant: TenantDependency,
+    settings: SettingsDependency,
+    session: SessionDependency,
+) -> None:
+    """Remove an uploaded file for every workspace. The guide stays; it shows no video until a new upload."""
+    key, spec = _known(settings, guide, file)
+    storage = _storage(settings)
+    if await storage.stat(key) is None:
+        return
+    await storage.delete([key])
+    async with session.begin():
+        await apply_tenant_to_transaction(session, tenant.tenant_id)
+        record_audit_event(
+            session,
+            tenant_id=tenant.tenant_id,
+            actor_user_id=identity.user.id,
+            subject_user_id=None,
+            event_type="learning_media.deleted",
+            entity_type="learning_media",
+            entity_id=None,
+            entity_reference=f"{guide}/{file}",
+            summary=f"{identity.user.display_name} deleted {spec.label.lower()} for the {guide} guide",
+            details={"guide": guide, "file": file},
+        )
 
 
 @router.put(

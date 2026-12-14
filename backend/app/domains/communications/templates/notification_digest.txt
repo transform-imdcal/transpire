@@ -1,0 +1,17 @@
+Your {{ "daily" if period == "today" else "weekly" }} summary.
+
+Hi {{ recipient_name.split(' ')[0] }}, here is what {% if relation %}the people you are {{ relation }} for are{% else %}is{% endif %} working on, as of {{ date_label }}.
+
+{% for section in sections %}
+{{ section.title | upper }} ({{ section.rows | length }})
+{% for row in section.rows %}- {{ row.title }} ({{ row.reference }}) · {{ row.people }} · {{ row.status }}
+  {{ row.url }}
+{% endfor %}
+
+{% endfor %}
+{{ action_label }}: {{ action_url }}
+{% if secondary_url is defined %}{{ secondary_label }}: {{ secondary_url }}{% endif %}
+
+You get this because of the "{{ rule_name }}" notification rule set up by your Workspace Admins.
+
+{% include "_footer.txt" %}

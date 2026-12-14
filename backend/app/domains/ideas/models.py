@@ -101,6 +101,9 @@ class Idea(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("workflow_versions.id", ondelete="RESTRICT"), nullable=True
     )
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The workflow steps this idea goes through, chosen by the workflow's conditions when it
+    # was submitted. Empty for ideas submitted before conditions: they follow every step.
+    approval_route: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB, nullable=True)
 
 
 class IdeaBankPolicy(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
@@ -146,6 +149,13 @@ class IdeaApprovalStage(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, B
     assignee_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
     sla_hours: Mapped[int] = mapped_column(nullable=False, default=48)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="waiting")
+    # How the task arose: "route" (the workflow), "delegated" (handed over), "added" (an extra
+    # approver brought in by the approver), "returned" (sent back for correction from the
+    # level above) or "reopened" (a Workspace Admin reversed the decision). Only route tasks
+    # are re-resolved when the HR directory or a group changes.
+    origin: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="route", server_default="route"
+    )
     decision_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     actioned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

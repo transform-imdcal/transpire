@@ -113,3 +113,8 @@
 .delegateResults strong, .delegateChosen strong { font-size: var(--tp-text-sm); } .delegateResults small, .delegateChosen small { color: var(--muted); font-size: var(--tp-text-xs); }
 .delegateHint { margin: 0; color: var(--muted); font-size: var(--tp-text-xs); }
 .delegateChosen { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border: 1px solid var(--blue); border-radius: .3rem; padding: .6rem .75rem; background: var(--tp-blue-soft); } .delegateChosen span { display: grid; min-width: 0; } .delegateChosen button { cursor: pointer; border: 0; background: transparent; color: var(--blue-deep); font: inherit; font-size: var(--tp-text-sm); font-weight: 700; }
+.decisionChoices button[data-choice="add_approver"] > svg { color: var(--blue-deep); } .decisionChoices button[data-choice="add_approver"][data-selected="true"] { border-color: var(--blue); background: var(--tp-blue-soft); }
+.reviewEditNote { display: flex; align-items: center; gap: .5rem; margin: 0; padding: .7rem .85rem; border: 1px solid var(--line); border-radius: .3rem; background: var(--panel); color: var(--muted); font-size: var(--tp-text-sm); } .reviewEditNote a { color: var(--blue-deep); font-weight: 650; }
+.reverseButton { display: inline-flex; align-items: center; gap: .3rem; margin-top: .4rem; padding: .2rem .5rem; border: 1px solid var(--tp-line-strong); border-radius: .3rem; background: var(--tp-surface); color: var(--ink); font: inherit; font-size: var(--tp-text-xs); cursor: pointer; } .reverseButton:hover { border-color: var(--blue); color: var(--blue-deep); }
+.reverseActions { display: flex; justify-content: flex-end; gap: .5rem; }
+.routeTable tr[data-status="reversed"] > *, .routeTable tr[data-status="cancelled"] > * { color: var(--muted); }

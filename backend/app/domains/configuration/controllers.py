@@ -15,6 +15,7 @@ from app.domains.configuration.models import (
     WorkflowVersion,
     WorkflowVersionStatus,
 )
+from app.domains.configuration.pillar_categories import COST_PILLAR, PILLAR_CATEGORIES, PILLARS
 from app.domains.configuration.repositories import SQLAlchemyConfigurationRepository
 from app.domains.configuration.schemas import (
     ApproverGroupCommand,
@@ -35,6 +36,7 @@ from app.domains.configuration.schemas import (
     WorkflowVersionUpdate,
 )
 from app.domains.configuration.urs_templates import URS_TEMPLATE_CATALOG
+from app.domains.ideas.route_flow import flow_paths
 
 
 class ConfigurationConflictError(Exception):
@@ -89,43 +91,63 @@ def _code(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", value.casefold()).strip("_")
 
 
-def create_default_master_data(session: AsyncSession, tenant_id: uuid.UUID) -> None:
-    """Attach the immutable URS starter catalogue to a newly created tenant."""
-    for category_index, category in enumerate(URS_TEMPLATE_CATALOG["categories"]):
-        assert isinstance(category, dict)
-        category_id = uuid.uuid4()
-        category_code = _code(str(category["name"]))
-        session.add(
+def category_items(
+    tenant_id: uuid.UUID, category: dict[str, object], sort_order: int, pillar: str
+) -> list[ConfigurationItem]:
+    """One category and its sub-categories, as configuration items for a workspace."""
+    category_id = uuid.uuid4()
+    category_code = _code(str(category["name"]))
+    items = [
+        ConfigurationItem(
+            id=category_id,
+            tenant_id=tenant_id,
+            kind="category",
+            code=category_code,
+            name=str(category["name"]),
+            sort_order=sort_order,
+            guidance={
+                "applies": str(category.get("applies", "Both")),
+                "pillar": pillar,
+                "source": "URS",
+            },
+        )
+    ]
+    subs = category["subs"]
+    assert isinstance(subs, list)
+    for subcategory_index, subcategory in enumerate(subs):
+        assert isinstance(subcategory, dict)
+        items.append(
             ConfigurationItem(
-                id=category_id,
                 tenant_id=tenant_id,
-                kind="category",
-                code=category_code,
-                name=str(category["name"]),
-                sort_order=category_index,
-                guidance={"applies": str(category.get("applies", "Both")), "source": "URS"},
+                kind="subcategory",
+                code=f"{category_code}_{_code(str(subcategory['name']))}",
+                name=str(subcategory["name"]),
+                parent_id=category_id,
+                sort_order=subcategory_index,
+                guidance={
+                    "title_template": str(subcategory["titleTemplate"]),
+                    "problem": str(subcategory["problem"]),
+                    "business_case": str(subcategory["solution"]),
+                    "kpi": str(subcategory["kpi"]),
+                    "area": str(subcategory["area"]),
+                    "source": "URS",
+                },
             )
         )
-        for subcategory_index, subcategory in enumerate(category["subs"]):
-            assert isinstance(subcategory, dict)
-            session.add(
-                ConfigurationItem(
-                    tenant_id=tenant_id,
-                    kind="subcategory",
-                    code=f"{category_code}_{_code(str(subcategory['name']))}",
-                    name=str(subcategory["name"]),
-                    parent_id=category_id,
-                    sort_order=subcategory_index,
-                    guidance={
-                        "title_template": str(subcategory["titleTemplate"]),
-                        "problem": str(subcategory["problem"]),
-                        "business_case": str(subcategory["solution"]),
-                        "kpi": str(subcategory["kpi"]),
-                        "area": str(subcategory["area"]),
-                        "source": "URS",
-                    },
-                )
-            )
+    return items
+
+
+def create_default_master_data(session: AsyncSession, tenant_id: uuid.UUID) -> None:
+    """Attach the starter catalogue to a newly created tenant: the URS categories (the Cost
+    pillar) and the Safety, Quality, Delivery and People categories."""
+    for category_index, category in enumerate(URS_TEMPLATE_CATALOG["categories"]):
+        assert isinstance(category, dict)
+        session.add_all(category_items(tenant_id, category, category_index, COST_PILLAR))
+    offset = len(URS_TEMPLATE_CATALOG["categories"])
+    for category_index, category in enumerate(PILLAR_CATEGORIES):
+        session.add_all(
+            category_items(tenant_id, category, offset + category_index, str(category["pillar"]))
+        )
     # Process areas are no longer offered; new workspaces get CAPEX sub-categories instead.
     for capex_index, capex in enumerate(DEFAULT_CAPEX_SUBTYPES):
         session.add(
@@ -228,8 +250,14 @@ async def create_item(
             applies_to_all_sites=command.applies_to_all_sites if kind == "department" else False,
             sort_order=command.sort_order,
             is_active=True,
-            guidance=command.guidance,
+            guidance=(
+                {"pillar": COST_PILLAR, **command.guidance}
+                if kind == "category"
+                else command.guidance
+            ),
         )
+        if kind == "category" and item.guidance.get("pillar") not in PILLARS:
+            raise ConfigurationConflictError("Choose Safety, Quality, Delivery, Cost or People.")
         session.add(item)
         await session.flush()
         if kind == "department":
@@ -275,6 +303,14 @@ async def update_item(
             )
         elif kind != "department" and (site_ids is not None or applies_to_all_sites is not None):
             raise ConfigurationConflictError("Site scope is only available for departments.")
+        guidance = values.pop("guidance", None)
+        if guidance is not None:
+            if kind == "category" and guidance.get("pillar", COST_PILLAR) not in PILLARS:
+                raise ConfigurationConflictError(
+                    "Choose Safety, Quality, Delivery, Cost or People."
+                )
+            # Merge, so changing one setting (e.g. the pillar) keeps the starter guidance.
+            item.guidance = {**(item.guidance or {}), **guidance}
         for field, value in values.items():
             setattr(item, field, value)
         await session.flush()
@@ -292,6 +328,7 @@ def _version_summary(version: WorkflowVersion) -> WorkflowVersionSummary:
         version=version.version,
         status=version.status.value,
         stages=[WorkflowStage.model_validate(stage) for stage in version.stages],
+        flow=list(version.flow or []),
         published_at=version.published_at,
         created_at=version.created_at,
         updated_at=version.updated_at,
@@ -443,6 +480,7 @@ async def create_workflow_version(
             version=await repository.next_version(session, workflow_id),
             status=WorkflowVersionStatus.DRAFT,
             stages=[stage.model_dump(mode="json") for stage in stages],
+            flow=[node.model_dump(mode="json") for node in command.flow],
         )
         session.add(version)
         await session.flush()
@@ -492,6 +530,7 @@ async def update_workflow_version(
             )
         stages = await _resolve_workflow_stages(tenant_id, command, session)
         version.stages = [stage.model_dump(mode="json") for stage in stages]
+        version.flow = [node.model_dump(mode="json") for node in command.flow]
         version.updated_at = datetime.now(UTC)
         await session.flush()
         record_audit_event(
@@ -559,13 +598,22 @@ async def publish_workflow_version(
             for record in await repository.list_workflow_assignees(session, tenant_id)
         }
         groups = await _groups_by_id(session, tenant_id)
-        if not any(
-            (stage.get("source") or "person") in ("person", "group") for stage in version.stages
-        ):
+        fixed_keys = {
+            str(stage.get("key"))
+            for stage in version.stages
+            if (stage.get("source") or "person") in ("person", "group")
+        }
+        paths = (
+            flow_paths(version.flow)
+            if version.flow
+            else [[str(stage.get("key")) for stage in version.stages]]
+        )
+        if not fixed_keys or any(not set(path) & fixed_keys for path in paths):
             raise ConfigurationConflictError(
-                "Add at least one step with a fixed approver (a person or an approver group). "
-                "Reporting manager and HoD steps are skipped when they cannot be found, so a "
-                "workflow of only those steps could approve an idea with nobody reviewing it."
+                "Every route needs at least one step with a fixed approver (a person or an "
+                "approver group), in each branch of every condition. Reporting manager and HoD "
+                "steps are skipped when they cannot be found, so a route of only those steps "
+                "could approve an idea with nobody reviewing it."
             )
         for stage in version.stages:
             name = stage.get("name", "A stage")
@@ -796,7 +844,10 @@ async def save_approver_group(
 async def preview_workflow(
     tenant_id: uuid.UUID, command: WorkflowPreviewCommand, session: AsyncSession
 ) -> WorkflowPreviewResult:
-    """Show who would approve each step for one employee, without changing anything."""
+    """Show who would approve each step for one employee and a sample idea, without
+    changing anything. Steps the sample idea's conditions skip are marked as not on route."""
+    from types import SimpleNamespace
+
     from app.domains.directory.models import DirectoryEmployee
     from app.domains.ideas.approval_routing import (
         MODE_LABELS,
@@ -804,6 +855,7 @@ async def preview_workflow(
         resolve_step,
         stage_levels,
     )
+    from app.domains.ideas.route_flow import idea_facts, route_for
 
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
@@ -816,12 +868,17 @@ async def preview_workflow(
         if subject is None:
             raise ConfigurationNotFoundError
         submitter_id = subject.user_id or uuid.uuid4()
-        steps: list[PreviewStep] = []
         payloads = [stage.model_dump(mode="json") for stage in command.stages]
-        levels = stage_levels(payloads)
+        route = route_for(
+            payloads,
+            [node.model_dump(mode="json") for node in command.flow],
+            idea_facts(SimpleNamespace(**command.idea.model_dump())),
+        )
+        levels = stage_levels(route)
         tracker = LevelTracker()
-        for index, stage in enumerate(command.stages):
-            payload = payloads[index]
+        outcomes: dict[str, PreviewStep] = {}
+        for index, payload in enumerate(route):
+            stage = next(item for item in command.stages if item.key == payload["key"])
             resolved = await resolve_step(
                 session,
                 tenant_id,
@@ -833,22 +890,34 @@ async def preview_workflow(
                 subject_loaded=True,
             )
             tracker.record(resolved)
-            steps.append(
-                PreviewStep(
-                    key=stage.key,
-                    name=stage.name,
-                    level=levels[index],
-                    outcome="skipped" if resolved.skipped else "assigned",
-                    mode=MODE_LABELS.get(stage.mode, stage.mode)
-                    if stage.source == "group"
-                    else "Single approver",
-                    approvers=[
-                        PreviewApprover(display_name=approver.name, email=approver.email)
-                        for approver in resolved.approvers
-                    ],
-                    note=resolved.note,
-                )
+            outcomes[stage.key] = PreviewStep(
+                key=stage.key,
+                name=stage.name,
+                level=levels[index],
+                outcome="skipped" if resolved.skipped else "assigned",
+                mode=MODE_LABELS.get(stage.mode, stage.mode)
+                if stage.source == "group"
+                else "Single approver",
+                approvers=[
+                    PreviewApprover(display_name=approver.name, email=approver.email)
+                    for approver in resolved.approvers
+                ],
+                note=resolved.note,
             )
+        # One entry per step, in the order the builder sent them.
+        steps = [
+            outcomes.get(stage.key)
+            or PreviewStep(
+                key=stage.key,
+                name=stage.name,
+                level=0,
+                outcome="not_on_route",
+                mode="",
+                approvers=[],
+                note="Not on this idea's route: a condition sends it the other way.",
+            )
+            for stage in command.stages
+        ]
         return WorkflowPreviewResult(
             employee_name=subject.display_name, employee_email=subject.email, steps=steps
         )

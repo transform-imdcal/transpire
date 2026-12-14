@@ -2,16 +2,26 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class ProfileSettings(BaseModel):
     email_idea_updates: bool = True
     email_approval_updates: bool = True
+    # Email types (communications.policy keys) this person turned off. The workspace's
+    # notification policy decides which ones they may turn off.
+    email_opt_outs: list[str] = Field(default_factory=list, max_length=40)
     compact_lists: bool = False
     timezone: Literal[
         "Asia/Kolkata", "UTC", "Europe/London", "America/New_York", "Asia/Singapore"
     ] = "Asia/Kolkata"
+
+    @field_validator("email_opt_outs")
+    @classmethod
+    def _known_emails(cls, value: list[str]) -> list[str]:
+        from app.domains.communications.policy import BY_KEY
+
+        return sorted({key for key in value if key in BY_KEY})
 
 
 TourId = Literal["platform", "submit_idea"]

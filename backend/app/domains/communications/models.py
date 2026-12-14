@@ -14,6 +14,8 @@ class EmailDeliveryStatus(str, enum.Enum):
     SENDING = "sending"
     SENT = "sent"
     FAILED = "failed"
+    # Not sent: the workspace turned this email off, or the recipient opted out.
+    SUPPRESSED = "suppressed"
 
 
 class EmailDelivery(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):

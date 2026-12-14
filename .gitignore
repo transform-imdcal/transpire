@@ -39,3 +39,5 @@ marketing/
 promo-video/*
 # Learning Center videos: built locally, played from S3 in production
 frontend/public/media/learn/*/video-*.mp4
+
+launch-video/*
