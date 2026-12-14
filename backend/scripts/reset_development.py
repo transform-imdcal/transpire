@@ -40,7 +40,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--email", required=True, help="New administrator email")
     parser.add_argument("--name", required=True, help="New administrator display name")
     parser.add_argument("--workspace-slug", help="Workspace short name (default: DEV_TENANT_SLUG)")
-    parser.add_argument("--workspace-name", help="Workspace display name (default: DEV_TENANT_NAME)")
+    parser.add_argument(
+        "--workspace-name", help="Workspace display name (default: DEV_TENANT_NAME)"
+    )
     parser.add_argument("--password-env", help="Read the password from this environment variable")
     parser.add_argument("--keep-files", action="store_true", help="Do not delete uploaded files")
     parser.add_argument(

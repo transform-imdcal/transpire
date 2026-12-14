@@ -31,3 +31,16 @@ class LearningUploadForm(BaseModel):
     target: Literal["s3", "api"]
     url: str
     fields: dict[str, str]
+
+
+GuideStateValue = Literal["on", "off", "deleted"]
+
+
+class LearningGuideStates(BaseModel):
+    """Per-workspace guide states. Guides not listed are on."""
+
+    states: dict[str, GuideStateValue]
+
+
+class LearningGuideStateCommand(BaseModel):
+    state: GuideStateValue

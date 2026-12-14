@@ -554,6 +554,21 @@ async def list_user_workspaces(user_id: uuid.UUID, session: AsyncSession) -> lis
         ]
 
 
+async def read_session_workspace(
+    raw_token: str | None, session: AsyncSession
+) -> WorkspaceChoice | None:
+    """The workspace a still-valid session cookie belongs to, for the public pages."""
+    if not raw_token:
+        return None
+    async with session.begin():
+        workspace = await repository.resolve_session_workspace(
+            session, hash_session_token(raw_token)
+        )
+    if workspace is None:
+        return None
+    return WorkspaceChoice(id=workspace.tenant_id, slug=workspace.slug, name=workspace.name)
+
+
 async def request_global_password_reset(
     command: PasswordResetRequestCommand,
     client: ClientContext,

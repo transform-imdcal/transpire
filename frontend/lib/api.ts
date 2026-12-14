@@ -13,6 +13,7 @@ function apiBaseUrl() {
 
 const GLOBAL_API_PATHS = new Set([
   "/auth/sign-in",
+  "/auth/current-workspace",
   "/auth/select-workspace",
   "/auth/password-reset/request",
   "/auth/invitations/inspect",

@@ -14,3 +14,12 @@
 .error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; border: 1px solid var(--tp-danger-line); border-radius: var(--radius-panel); padding: .7rem 1rem; background: var(--tp-danger-soft); color: var(--tp-danger); font-size: var(--tp-text-sm); }
 .error p { margin: 0; }
 .error button { display: inline-flex; min-height: 2.5rem; cursor: pointer; align-items: center; gap: .35rem; border: 1px solid var(--tp-danger-line); border-radius: var(--radius-control); padding: .4rem .8rem; background: var(--tp-surface); color: var(--tp-danger); font: inherit; font-weight: 760; }
+.remove { display: inline-flex; min-height: 2.5rem; margin-left: .4rem; cursor: pointer; align-items: center; gap: .4rem; border: 1px solid var(--tp-danger-line, var(--line)); border-radius: var(--radius-control); padding: .45rem .85rem; background: var(--tp-surface); color: var(--tp-danger); font: inherit; font-size: var(--tp-text-sm); font-weight: 760; }
+.remove:hover { background: var(--tp-danger-soft); }
+.remove:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.stack { display: grid; gap: 1.25rem; }
+.stack > section { margin-top: 0; }
+.meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.guideActions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.checking { margin: 0; padding: 1rem 1.25rem; color: var(--muted); font-size: var(--tp-text-sm); }
+.guide [data-flush="true"]:empty { display: none; }

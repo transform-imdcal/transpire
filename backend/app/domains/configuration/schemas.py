@@ -9,6 +9,14 @@ ConfigurationKind = Literal[
 ]
 
 
+def _check_guidance(value: dict[str, str] | None) -> dict[str, str] | None:
+    if value is None:
+        return value
+    if len(value) > 20 or any(len(k) > 40 or len(v) > 1000 for k, v in value.items()):
+        raise ValueError("Guidance holds at most 20 short entries of 1000 characters each.")
+    return value
+
+
 class ConfigurationItemCreate(BaseModel):
     code: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
     name: str = Field(min_length=2, max_length=160)
@@ -18,6 +26,8 @@ class ConfigurationItemCreate(BaseModel):
     sort_order: int = Field(default=0, ge=0, le=10000)
     guidance: dict[str, str] = Field(default_factory=dict)
 
+    _guidance = field_validator("guidance")(_check_guidance)
+
 
 class ConfigurationItemUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=160)
@@ -26,6 +36,8 @@ class ConfigurationItemUpdate(BaseModel):
     guidance: dict[str, str] | None = None
     site_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
     applies_to_all_sites: bool | None = None
+
+    _guidance = field_validator("guidance")(_check_guidance)
 
 
 class ConfigurationItemSummary(BaseModel):
@@ -140,13 +152,57 @@ def _normalise_stages(stages: list[WorkflowStageCreate]) -> list[WorkflowStageCr
     return stages
 
 
+ConditionField = Literal[
+    "idea_type", "project_category", "impacts", "site_id", "department_id", "category_id"
+]
+
+
+class FlowRule(BaseModel):
+    """One test in a condition block, e.g. "Idea type is any of Project"."""
+
+    field: ConditionField
+    operator: Literal["is_any_of", "is_none_of"] = "is_any_of"
+    values: list[str] = Field(min_length=1, max_length=100)
+
+
+class FlowNode(BaseModel):
+    """A step placed in the flow, or a condition block with Yes and No branches."""
+
+    type: Literal["step", "condition"]
+    key: str = Field(min_length=1, max_length=80)
+    name: str = Field(default="", max_length=160)
+    match: Literal["all", "any"] = "all"
+    rules: list[FlowRule] = Field(default_factory=list, max_length=10)
+    yes: list["FlowNode"] = Field(default_factory=list, max_length=40)
+    no: list["FlowNode"] = Field(default_factory=list, max_length=40)
+
+
+def _check_flow(stages: list[WorkflowStageCreate], flow: list[FlowNode]) -> None:
+    from app.domains.ideas.route_flow import validate_flow
+
+    if not flow:
+        return
+    problems = validate_flow(
+        [node.model_dump(mode="json") for node in flow], [stage.key for stage in stages]
+    )
+    if problems:
+        raise ValueError(problems[0])
+
+
 class WorkflowVersionCreate(BaseModel):
-    stages: list[WorkflowStageCreate] = Field(min_length=1, max_length=20)
+    stages: list[WorkflowStageCreate] = Field(min_length=1, max_length=40)
+    # Empty: every step runs, in order. Otherwise the order with condition blocks.
+    flow: list[FlowNode] = Field(default_factory=list, max_length=40)
 
     @field_validator("stages")
     @classmethod
     def unique_stage_keys(cls, stages: list[WorkflowStageCreate]) -> list[WorkflowStageCreate]:
         return _normalise_stages(stages)
+
+    @model_validator(mode="after")
+    def flow_places_every_step(self) -> "WorkflowVersionCreate":
+        _check_flow(self.stages, self.flow)
+        return self
 
 
 class WorkflowVersionUpdate(WorkflowVersionCreate):
@@ -161,6 +217,7 @@ class WorkflowVersionSummary(BaseModel):
     version: int
     status: str
     stages: list[WorkflowStage]
+    flow: list[dict[str, object]] = Field(default_factory=list)
     published_at: datetime | None
     created_at: datetime
     updated_at: datetime | None = None
@@ -214,16 +271,34 @@ class ApproverGroupSummary(BaseModel):
     used_by_published_workflow: bool = False
 
 
+class PreviewIdea(BaseModel):
+    """A sample idea for the preview, so condition blocks pick a branch."""
+
+    idea_type: Literal["kaizen", "project"] = "kaizen"
+    project_category: str | None = Field(default=None, max_length=80)
+    impacts: list[str] = Field(default_factory=list, max_length=5)
+    site_id: uuid.UUID | None = None
+    department_id: uuid.UUID | None = None
+    category_id: uuid.UUID | None = None
+
+
 class WorkflowPreviewCommand(BaseModel):
     """Dry-run a draft against one employee from the HR directory."""
 
-    stages: list[WorkflowStageCreate] = Field(min_length=1, max_length=20)
+    stages: list[WorkflowStageCreate] = Field(min_length=1, max_length=40)
+    flow: list[FlowNode] = Field(default_factory=list, max_length=40)
     employee_id: str = Field(min_length=1, max_length=64)
+    idea: PreviewIdea = Field(default_factory=PreviewIdea)
 
     @field_validator("stages")
     @classmethod
     def unique_stage_keys(cls, stages: list[WorkflowStageCreate]) -> list[WorkflowStageCreate]:
         return _normalise_stages(stages)
+
+    @model_validator(mode="after")
+    def flow_places_every_step(self) -> "WorkflowPreviewCommand":
+        _check_flow(self.stages, self.flow)
+        return self
 
 
 class PreviewApprover(BaseModel):
@@ -235,7 +310,8 @@ class PreviewStep(BaseModel):
     key: str
     name: str
     level: int = 1
-    outcome: Literal["assigned", "skipped"]
+    # not_on_route: the sample idea's conditions send it down another branch.
+    outcome: Literal["assigned", "skipped", "not_on_route"]
     mode: str
     approvers: list[PreviewApprover]
     note: str

@@ -1,7 +1,8 @@
 """Overdue approval reminders and escalation.
 
 Run by the scheduled job. A pending task past its due time gets a reminder, then one more
-every ``REMINDER_INTERVAL`` up to ``MAX_REMINDERS``. The last reminder also escalates to the
+every few hours up to a maximum, both set in the notification policy (defaults: every
+``REMINDER_INTERVAL`` up to ``MAX_REMINDERS``). The last reminder also escalates to the
 approver's reporting manager from the HR directory, or to the Workspace Admins when no
 manager is known. Each task's counters make the job safe to run as often as you like.
 """
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.tenant_context import apply_tenant_to_transaction
+from app.domains.communications.policy import load_policy
 from app.domains.directory.models import DirectoryEmployee
 from app.domains.ideas.approval_notifications import (
     APPROVAL_PREFERENCE,
@@ -26,6 +28,7 @@ from app.domains.ideas.approval_routing import directory_record_for_user
 from app.domains.ideas.models import Idea, IdeaApprovalStage, IdeaStatus
 from app.domains.identity.access import ADMIN_ROLE_KEYS
 from app.domains.identity.models import Membership, MembershipStatus, Role, User, membership_roles
+from app.domains.tenants.models import Tenant
 
 REMINDER_INTERVAL = timedelta(hours=24)
 MAX_REMINDERS = 3
@@ -47,10 +50,20 @@ def _overdue_by(due_at: datetime, now: datetime) -> str:
 
 
 async def _escalation_contacts(
-    session: AsyncSession, tenant_id: uuid.UUID, approver_id: uuid.UUID
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    approver_id: uuid.UUID,
+    escalate_to: str = "manager_then_admins",
 ) -> tuple[list[User], str]:
-    """The approver's reporting manager, or the Workspace Admins as a fallback."""
-    record = await directory_record_for_user(session, tenant_id, approver_id)
+    """The approver's reporting manager, or the Workspace Admins as a fallback.
+
+    ``escalate_to`` comes from the notification policy: "admins" skips the manager.
+    """
+    record = (
+        await directory_record_for_user(session, tenant_id, approver_id)
+        if escalate_to == "manager_then_admins"
+        else None
+    )
     if record is not None and record.manager_employee_id:
         manager = await session.scalar(
             select(DirectoryEmployee).where(
@@ -103,6 +116,9 @@ async def send_overdue_reminders(
     summary = ReminderSummary()
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
+        policy = load_policy(await session.get(Tenant, tenant_id)).reminders
+        interval = timedelta(hours=policy.every_hours)
+        max_reminders = policy.max_reminders
         rows = (
             await session.execute(
                 select(IdeaApprovalStage, Idea)
@@ -113,10 +129,10 @@ async def send_overdue_reminders(
                     IdeaApprovalStage.due_at.is_not(None),
                     IdeaApprovalStage.due_at < now,
                     IdeaApprovalStage.assignee_user_id.is_not(None),
-                    IdeaApprovalStage.reminder_count < MAX_REMINDERS,
+                    IdeaApprovalStage.reminder_count < max_reminders,
                     or_(
                         IdeaApprovalStage.last_reminded_at.is_(None),
-                        IdeaApprovalStage.last_reminded_at <= now - REMINDER_INTERVAL,
+                        IdeaApprovalStage.last_reminded_at <= now - interval,
                     ),
                     Idea.status == IdeaStatus.SUBMITTED,
                 )
@@ -131,7 +147,7 @@ async def send_overdue_reminders(
             if approver is None:
                 continue
             _, _, data = await _context(session, idea, settings)
-            final = task.reminder_count >= MAX_REMINDERS
+            final = task.reminder_count >= max_reminders
             overdue = _overdue_by(task.due_at, now)  # type: ignore[arg-type]
             step = {
                 **data,
@@ -153,9 +169,11 @@ async def send_overdue_reminders(
                     data=step,
                 )
                 summary.reminded += 1
-            if not final:
+            if not final or policy.escalate_to == "none":
                 continue
-            contacts, relation = await _escalation_contacts(session, tenant_id, approver.id)
+            contacts, relation = await _escalation_contacts(
+                session, tenant_id, approver.id, policy.escalate_to
+            )
             for contact in contacts:
                 _send(
                     session,

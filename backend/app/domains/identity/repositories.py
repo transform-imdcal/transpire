@@ -98,6 +98,28 @@ class SQLAlchemyIdentityRepository:
             locked_until=row["locked_until"],
         )
 
+    async def resolve_session_workspace(
+        self, session: AsyncSession, token_hash: str
+    ) -> UserWorkspace | None:
+        row = (
+            (
+                await session.execute(
+                    text("SELECT * FROM resolve_session_workspace(:token_hash)"),
+                    {"token_hash": token_hash},
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            return None
+        return UserWorkspace(
+            membership_id=row["membership_id"],
+            tenant_id=row["tenant_id"],
+            slug=row["slug"],
+            name=row["name"],
+        )
+
     async def list_active_user_workspaces(
         self, session: AsyncSession, user_id: uuid.UUID
     ) -> list[UserWorkspace]:

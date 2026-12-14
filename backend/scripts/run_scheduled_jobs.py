@@ -5,7 +5,7 @@
 For each workspace it: fetches each HR source's report from its SFTP server (at most once
 per --fetch-every-hours), applies any file dropped into a source's inbox folder, deletes
 processed HR files older than the source's retention period, sends overdue approval
-reminders, and clears uploads that were never finished. Every step is idempotent, so overlapping or repeated runs
+reminders, runs the Notifications centre's rules (updates and digests), and clears uploads that were never finished. Every step is idempotent, so overlapping or repeated runs
 are harmless; a failure in one workspace never stops the others.
 """
 
@@ -23,6 +23,7 @@ from app.domains.directory.sftp_controllers import fetch_and_apply
 from app.domains.directory.sync import process_inbox, purge_old_copies
 from app.domains.files.controllers import purge_abandoned_uploads
 from app.domains.ideas.approval_reminders import send_overdue_reminders
+from app.domains.ideas.notification_rules import run_notification_rules
 
 
 async def _sources_due(tenant_id, every: timedelta) -> list:
@@ -92,6 +93,10 @@ async def run(only: str | None, fetch_every: timedelta, skip_sftp: bool) -> int:
                 sent = await send_overdue_reminders(tenant_id, settings, session)
             if sent.reminded or sent.escalated:
                 print(f"{slug}: {sent.reminded} reminder(s), {sent.escalated} escalation(s)")
+            async with session_factory() as session:
+                rules = await run_notification_rules(tenant_id, settings, session)
+            if rules.updates or rules.digests:
+                print(f"{slug}: {rules.updates} rule update(s), {rules.digests} digest(s)")
             async with session_factory() as session:
                 purged = await purge_abandoned_uploads(tenant_id, settings, session)
             if purged:

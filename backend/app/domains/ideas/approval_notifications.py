@@ -26,6 +26,7 @@ from app.domains.ideas.approval_routing import (
     directory_record_for_user,
 )
 from app.domains.ideas.models import Idea, IdeaApprovalStage, IdeaStepConsultation
+from app.domains.ideas.route_flow import route_stages
 from app.domains.identity.models import Membership, User
 from app.domains.tenants.models import Tenant
 
@@ -35,9 +36,12 @@ MAX_CONSULTEES = 200
 
 
 def wants_email(user: User | None, preference: str) -> bool:
-    if user is None:
-        return False
-    return bool((user.profile_settings or {}).get(preference, True))
+    """Whether there is someone to email. Opt-outs and the workspace's notification policy are
+    applied once, when the outbox delivers (``communications.policy``), so an administrator
+    can make an email mandatory. ``preference`` names the old profile switch, kept for callers.
+    """
+    del preference
+    return user is not None
 
 
 def _first_name(name: str) -> str:
@@ -155,13 +159,24 @@ async def consultation_audience(
     return audience[:MAX_CONSULTEES]
 
 
+# Tasks a person sent on, and the words the request email uses for each.
+_HANDOFF_PREFIXES = (
+    ("Delegated by ", "delegated"),
+    ("Added by ", "added"),
+    ("Returned by ", "returned"),
+    ("Reversed by ", "reopened"),
+)
+
+
 def _delegation(task: IdeaApprovalStage) -> dict[str, str]:
-    """Who passed this task on, and why, when it arrived by delegation."""
+    """Who passed this task on, and why, when a person (not the route) sent it."""
     note = task.resolution_note or ""
-    if not note.startswith("Delegated by "):
-        return {}
-    who, _, reason = note.removeprefix("Delegated by ").partition(": ")
-    return {"delegated_by": who, "delegation_reason": reason}
+    for prefix, kind in _HANDOFF_PREFIXES:
+        if note.startswith(prefix):
+            who, _, reason = note.removeprefix(prefix).partition(": ")
+            who = who.removesuffix(" for correction")
+            return {"delegated_by": who, "delegation_reason": reason, "handoff": kind}
+    return {}
 
 
 async def dispatch_approval_notifications(
@@ -232,10 +247,11 @@ async def dispatch_approval_notifications(
             )
         consulted_steps.add((task.round_number, task.stage_order))
 
+    route = route_stages(idea, version)
     for round_number, order in sorted(consulted_steps):
-        if version is None or order > len(version.stages):
+        if order > len(route):
             continue
-        stage = version.stages[order - 1]
+        stage = route[order - 1]
         if (stage.get("notify_kind") or "none") == "none":
             continue
         if await session.scalar(

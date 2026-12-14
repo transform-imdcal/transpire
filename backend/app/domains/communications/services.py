@@ -42,6 +42,8 @@ SUPPORTED_TEMPLATES = frozenset(
     {
         "account_security",
         "approval_escalation",
+        "notification_digest",
+        "notification_update",
         "approval_overdue",
         "approval_request",
         "approval_withdrawn",
@@ -103,6 +105,13 @@ class EmailTemplateRenderer:
         }
         html_body = self.environment.get_template(f"{message.template_key}.html").render(context)
         text_body = self.environment.get_template(f"{message.template_key}.txt").render(context)
+        custom_intro = str(message.template_data.get("custom_intro") or "").strip()
+        if custom_intro:
+            # Text emails open with the title, then the intro paragraph: swap that paragraph.
+            parts = text_body.split("\n\n")
+            if len(parts) > 2:
+                parts[1] = custom_intro
+                text_body = "\n\n".join(parts)
         return RenderedEmail(
             tenant_id=message.tenant_id,
             recipient=message.recipient,

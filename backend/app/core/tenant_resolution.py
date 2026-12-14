@@ -58,6 +58,7 @@ class TenantResolutionMiddleware(BaseHTTPMiddleware):
                 "profile",
                 "audit",
                 "files",
+                "learning",
                 "learning-media",
             )
         )
@@ -67,6 +68,7 @@ class TenantResolutionMiddleware(BaseHTTPMiddleware):
             f"{self.api_v1_prefix}/auth/sign-in",
             f"{self.api_v1_prefix}/auth/select-workspace",
             f"{self.api_v1_prefix}/auth/password-reset/request",
+            f"{self.api_v1_prefix}/auth/current-workspace",
         }
         self.global_auth_prefixes = (
             f"{self.api_v1_prefix}/auth/invitations/",

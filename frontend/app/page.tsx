@@ -7,6 +7,7 @@ import { EnterpriseFooter } from "@/components/landing/enterprise-footer";
 import { AmbientBulbVideo } from "@/components/landing/ambient-bulb-video";
 import { HeroVideo } from "./hero-video";
 import { ThemeToggle } from "./theme-toggle";
+import { SessionAwareLink } from "./session-aware-link";
 import styles from "./landing.module.css";
 
 export const metadata: Metadata = {
@@ -49,14 +50,14 @@ export default function LandingPage() {
           <a href="#platform">Platform</a>
         </nav>
         <ThemeToggle />
-        <Link className={styles.signIn} href="/sign-in" scroll>Sign in</Link>
+        <SessionAwareLink className={styles.signIn} signedInPath="/home" signedInLabel="Open workspace">Sign in</SessionAwareLink>
         <details className={styles.mobileMenu}>
           <summary aria-label="Open navigation"><span /><span /></summary>
           <nav aria-label="Mobile navigation">
             <a href="#how">How it works</a>
             <a href="#who">Who it&apos;s for</a>
             <a href="#platform">Platform</a>
-            <Link href="/sign-in" scroll>Sign in to TRANSPIRE</Link>
+            <SessionAwareLink signedInPath="/home" signedInLabel="Open your workspace">Sign in to TRANSPIRE</SessionAwareLink>
           </nav>
         </details>
       </header>
@@ -79,7 +80,7 @@ export default function LandingPage() {
               </h1>
               <p className={styles.lead}>TRANSPIRE gives that observation a place to go, people to shape it, and a visible path to real change.</p>
               <div className={styles.actions}>
-                <Link className={styles.primaryAction} href="/sign-in" scroll>Share an idea <span aria-hidden="true">↗</span></Link>
+                <SessionAwareLink className={styles.primaryAction} signedInPath="/ideas/new" signedInLabel={<>Share an idea <span aria-hidden="true">↗</span></>}>Share an idea <span aria-hidden="true">↗</span></SessionAwareLink>
                 <a className={styles.secondaryAction} href="#how">See how it works</a>
               </div>
             </div>
@@ -121,7 +122,7 @@ export default function LandingPage() {
           <div className={styles.closingShade} aria-hidden="true" />
           <div className={styles.closingInner}>
             <h2 id="closing-heading">Your next idea could be the one that changes the line.</h2>
-            <Link href="/sign-in" scroll>Sign in to TRANSPIRE <span aria-hidden="true">↗</span></Link>
+            <SessionAwareLink signedInPath="/home" signedInLabel={<>Open your workspace <span aria-hidden="true">↗</span></>}>Sign in to TRANSPIRE <span aria-hidden="true">↗</span></SessionAwareLink>
           </div>
         </section>
       </main>

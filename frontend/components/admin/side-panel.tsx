@@ -17,6 +17,10 @@ export function SidePanel({ open, title, description, onClose, children }: SideP
   const titleId = useId();
   const panel = useRef<HTMLElement>(null);
   const opener = useRef<Element | null>(null);
+  // Parents often pass a new onClose each render; keep the latest without re-running the open effect
+  // (re-running it would pull focus back to the first field on every keystroke).
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
@@ -25,14 +29,14 @@ export function SidePanel({ open, title, description, onClose, children }: SideP
     first?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") close.current(); };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKeyDown);
       (opener.current as HTMLElement | null)?.focus?.();
     };
-  }, [onClose, open]);
+  }, [open]);
 
   if (!open) return null;
   return <div className={styles.panelLayer}>

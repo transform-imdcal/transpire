@@ -34,6 +34,7 @@ import { GuidedTour, startTour, useTour } from "@/components/ui/guided-tour";
 import { queueFlashToast } from "@/components/ui/flash-toast";
 import { IdeaAttachments } from "@/components/ideas/idea-attachments";
 import { HowToMenu } from "@/components/learn/how-to-menu";
+import { routeFor, type FlowNode } from "@/lib/approval-flow";
 import { submitIdeaTourSteps, SUBMIT_IDEA_TOUR_VERSION } from "./submit-idea-tour";
 import styles from "./submission.module.css";
 
@@ -63,6 +64,7 @@ type ApprovalContract = {
   description: string;
   version: number;
   stages: ApprovalStage[];
+  flow?: FlowNode[];
 };
 type Catalog = {
   sites: Item[];
@@ -76,7 +78,7 @@ type Catalog = {
 };
 type IdeaRecord = { id: string; reference: string; status: string; draft_step: number };
 type EditableIdea = {
-  id: string; reference: string; status: "draft" | "needs_correction"; updated_at: string; correction_reason: string | null; draft_step: number;
+  id: string; reference: string; status: "draft" | "needs_correction" | "submitted"; edit_mode?: "owner" | "reviewer"; updated_at: string; correction_reason: string | null; draft_step: number;
   idea_type: "kaizen" | "project"; project_category: string | null; project_subtype: string | null;
   site_id: string | null; department_id: string | null; category_id: string | null; subcategory_id: string | null;
   title: string; problem_statement: string; business_case: string; current_state: string; baseline_uom: string; target_state: string; target_uom: string; target_completion_date: string | null;
@@ -144,8 +146,9 @@ const impacts = [
   { key: "quality", label: "Q", name: "Quality", description: "Defects, compliance, and consistency" },
   { key: "delivery", label: "D", name: "Delivery", description: "Lead time, flow, and reliability" },
   { key: "cost", label: "C", name: "Cost", description: "Waste, spend, and avoidable loss" },
-  { key: "productivity", label: "P", name: "People Productivity", description: "Resources, standardization, capabilities, and loss" },
+  { key: "productivity", label: "P", name: "People", description: "Skills, engagement, productivity and well-being" },
 ];
+const pillarName = (key: string | undefined) => impacts.find((item) => item.key === key)?.name;
 const projectSubtypes: Record<string, string[]> = {
   "Lean Six Sigma": ["White Belt", "Yellow Belt", "Green Belt"],
   // Improvement projects don't take a sub-category.
@@ -165,9 +168,9 @@ const currencies = [
 ];
 const symbolFor = (code: string) => currencies.find((item) => item.code === code)?.symbol ?? code;
 const stepCopy = [
-  { label: "Type & category", short: "What kind of idea" },
+  { label: "Impact & type", short: "SQDCP, type and category" },
   { label: "Idea details", short: "Problem and actions" },
-  { label: "Impact", short: "Value it adds" },
+  { label: "Value", short: "Estimate and evidence" },
   { label: "Review & submit", short: "Check and send" },
 ];
 export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
@@ -185,6 +188,8 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
   const [fxUnavailable, setFxUnavailable] = useState(false);
   const [resumeLoading, setResumeLoading] = useState(Boolean(resumeIdeaId));
   const [correctionReason, setCorrectionReason] = useState("");
+  // An approver (or the submitter's HoD) correcting an idea that is in approval.
+  const [reviewing, setReviewing] = useState(false);
   const feedbackRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -231,7 +236,9 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
         const editable = body as EditableIdea;
         setForm(toFormState(editable));
         setDraft({ id: editable.id, reference: editable.reference, status: editable.status, draft_step: editable.draft_step });
-        setStep(editable.draft_step);
+        const reviewer = editable.edit_mode === "reviewer";
+        setReviewing(reviewer);
+        setStep(reviewer ? 1 : editable.draft_step);
         setCorrectionReason(editable.correction_reason ?? "");
       })
       .catch((reason: Error) => setError(reason.message))
@@ -269,6 +276,12 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
   );
   const currencyCode = form.financial_currency || "INR";
   const currencySymbol = symbolFor(currencyCode);
+  // Categories belong to one SQDCP pillar; offer those of the pillars picked above.
+  const categories = useMemo(() => {
+    const picked = catalog.categories.filter((item) => !form.impacts.length || form.impacts.includes(item.guidance.pillar ?? "cost") || item.id === form.category_id);
+    const order = (item: Item) => Math.max(0, impacts.findIndex((impact) => impact.key === (item.guidance.pillar ?? "cost")));
+    return [...picked].sort((a, b) => order(a) - order(b));
+  }, [catalog.categories, form.category_id, form.impacts]);
   const subcategories = useMemo(
     () => catalog.subcategories.filter((item) => item.parent_id === form.category_id),
     [catalog.subcategories, form.category_id],
@@ -284,6 +297,10 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
   const asUsd = (value: string) => value && fxRate && form.financial_currency === "INR"
     ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(Number(value) * Number(fxRate.rate))
     : null;
+
+  const routeStages = catalog.approval_contract ? routeFor(catalog.approval_contract.stages, catalog.approval_contract.flow, {
+    idea_type: form.idea_type, project_category: form.project_category, impacts: form.impacts, site_id: form.site_id, department_id: form.department_id, category_id: form.category_id,
+  }) : [];
 
   const subtypesFor = (projectCategory: string) => projectCategory === "Capex Project"
     ? (catalog.capex_subtypes ?? []).map((item) => item.name)
@@ -340,6 +357,26 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
       return null;
     } finally {
       setBusy("");
+    }
+  };
+
+  const saveReviewEdit = async () => {
+    if (!draft) return;
+    let leaving = false;
+    setBusy("submit"); setError(""); setMessage("");
+    try {
+      const response = await apiRequest(`/ideas/${draft.id}/review-edit`, { method: "PUT", body: JSON.stringify(payload()) });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+        throw new Error(typeof body?.detail === "string" ? body.detail : "Your changes could not be saved.");
+      }
+      queueFlashToast(`Changes to ${draft.reference} saved. The submitter and other approvers see the updated idea.`);
+      leaving = true;
+      router.replace(`/ideas/${draft.id}#approval`);
+    } catch (reason) {
+      showError(reason instanceof Error ? reason.message : "Your changes could not be saved.");
+    } finally {
+      if (!leaving) setBusy("");
     }
   };
 
@@ -402,14 +439,15 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
   const next = () => {
     if (step === 1) {
       const missing: Partial<Record<keyof FormState, boolean>> = {};
+      if (!form.impacts.length) missing.impacts = true;
       if (form.idea_type === "project" && !form.project_category) missing.project_category = true;
       if (needsSubtype && !form.project_subtype) missing.project_subtype = true;
       if (!form.category_id) missing.category_id = true;
       if (!form.subcategory_id) missing.subcategory_id = true;
       if (Object.keys(missing).length) {
         setFieldErrors(missing);
-        const firstId = missing.project_category ? "project-category" : missing.project_subtype ? "project-subtype" : missing.category_id ? "category" : "subcategory";
-        return showError("Complete the highlighted classification fields before continuing.", firstId);
+        const firstId = missing.impacts ? "impact-safety" : missing.project_category ? "project-category" : missing.project_subtype ? "project-subtype" : missing.category_id ? "category" : "subcategory";
+        return showError(missing.impacts ? "Select at least one SQDCP pillar the idea improves." : "Complete the highlighted classification fields before continuing.", firstId);
       }
     }
     if (step === 2) {
@@ -424,10 +462,6 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
         const firstId = missing.title ? "idea-title" : missing.problem_statement ? "problem-statement" : missing.business_case ? "business-case" : missing.current_state ? "current-state" : "target-state";
         return showError("Complete the highlighted idea details before continuing.", firstId);
       }
-    }
-    if (step === 3 && !form.impacts.length) {
-      setFieldErrors({ impacts: true });
-      return showError("Select at least one SQDCP impact before reviewing the idea.", "impact-safety");
     }
     goToStep(Math.min(4, step + 1));
   };
@@ -444,11 +478,12 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
     <AdminShell
       session={session}
       active="submit"
-      eyebrow={draft?.status === "needs_correction" ? "Correction requested" : draft ? "Draft idea" : undefined}
-      title={draft?.status === "needs_correction" ? `Correct ${draft.reference}` : draft ? `Continue ${draft.reference}` : "Submit an idea"}
+      eyebrow={reviewing ? "In approval" : draft?.status === "needs_correction" ? "Correction requested" : draft ? "Draft idea" : undefined}
+      title={reviewing && draft ? `Edit ${draft.reference}` : draft?.status === "needs_correction" ? `Correct ${draft.reference}` : draft ? `Continue ${draft.reference}` : "Submit an idea"}
       description={undefined}
       actions={<HowToMenu className={styles.secondary} onTour={() => { if (step !== 1) goToStep(1); startTour("submit_idea"); }} />}
     >
+      {reviewing && draft ? <section className={styles.correctionBanner}><Pencil size={20} /><div><p>Approver edit</p><h2>You are editing this idea as an approver</h2><span>Your changes are saved to the idea straight away and recorded in the audit log. The approval route stays the same.</span></div><Link href={`/ideas/${draft.id}#approval`}>Back to approval</Link></section> : null}
       {draft?.status === "needs_correction" ? <section className={styles.correctionBanner}><RotateCcw size={20} /><div><p>Approver feedback</p><h2>Changes requested</h2><span>{correctionReason || "Update the idea and resubmit it."}</span></div><Link href={`/ideas/${draft.id}#approval`}>View approval history</Link></section> : null}
       <nav className={styles.stepNavigation} aria-label="Idea submission progress">
         <ol className={styles.steps} data-tour="submit-steps">
@@ -482,9 +517,24 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
             <SectionHeading
               id="step-one-title"
               icon={<Lightbulb size={20} />}
-              title="What kind of idea is it?"
+              title="What does it improve?"
             />
 
+            <FormSection tour="submit-impact" icon={<Gauge size={18} />} title="Which SQDCP pillars does it improve?" description="Select all that apply. The categories below follow your choice." required>
+              <fieldset className={styles.impactSet} data-invalid={Boolean(fieldErrors.impacts)}>
+                <legend className={styles.visuallyHidden}>SQDCP impact dimensions</legend>
+                {impacts.map((impact) => {
+                  const active = form.impacts.includes(impact.key);
+                  return (
+                    <button id={`impact-${impact.key}`} key={impact.key} type="button" aria-pressed={active} data-active={active} onClick={() => update("impacts", active ? form.impacts.filter((value) => value !== impact.key) : [...form.impacts, impact.key])}>
+                      <span>{impact.label}</span>
+                      <div><strong>{impact.name}</strong><small>{impact.description}</small></div>
+                      <i>{active ? <Check size={14} /> : null}</i>
+                    </button>
+                  );
+                })}
+              </fieldset>
+            </FormSection>
             {catalog.sites.length || catalog.departments.length ? <FormSection
               tour="submit-context"
               icon={<UserCircle2 size={18} />}
@@ -606,7 +656,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                       setFieldErrors((current) => ({ ...current, category_id: false, subcategory_id: false }));
                     }}
                     invalid={Boolean(fieldErrors.category_id)}
-                    options={[{ value: "", label: "Select a category" }, ...catalog.categories.map((item) => ({ value: item.id, label: item.name }))]}
+                    options={[{ value: "", label: categories.length ? "Select a category" : "Pick a pillar first" }, ...categories.map((item) => ({ value: item.id, label: item.name, description: pillarName(item.guidance.pillar ?? "cost") }))]}
                   />
                 </div>
                 <div className={styles.selectWithHelp}>
@@ -682,27 +732,9 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
             <SectionHeading
               id="step-three-title"
               icon={<CircleDollarSign size={20} />}
-              title="What will it improve?"
+              title="What is it worth?"
             />
 
-            <FormSection icon={<Gauge size={18} />} title="Impact areas (select all that apply)" required>
-              <fieldset className={styles.impactSet} data-invalid={Boolean(fieldErrors.impacts)}>
-                <legend className={styles.visuallyHidden}>SQDCP impact dimensions</legend>
-                {impacts.map((impact) => {
-                  const active = form.impacts.includes(impact.key);
-                  return (
-                    <button id={`impact-${impact.key}`} key={impact.key} type="button" aria-pressed={active} data-active={active} onClick={() => update("impacts", active ? form.impacts.filter((value) => value !== impact.key) : [...form.impacts, impact.key])}>
-                      <span>{impact.label}</span>
-                      <div><strong>{impact.name}</strong><small>{impact.description}</small></div>
-                      <i>{active ? <Check size={14} /> : null}</i>
-                    </button>
-                  );
-                })}
-              </fieldset>
-              <Field label="Comments" hint="How does your idea improve the areas you picked?" count={`${form.impact_comment.length} / 500`}>
-                <textarea id="impact-comment" data-tour="impact-comment" rows={3} value={form.impact_comment} maxLength={500} placeholder="e.g. Fewer late reports means fewer SLA deviations and faster batch release." onChange={(event) => update("impact_comment", event.target.value)} />
-              </Field>
-            </FormSection>
 
             <FormSection icon={<WalletCards size={18} />} title="Financial estimate (leave blank if unknown)">
               <div className={styles.currencyRow}>
@@ -737,7 +769,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
             </FormSection>
 
             <FormSection icon={<Paperclip size={18} />} title="Supporting documents (photos, calculations, reports)">
-              <IdeaAttachments ideaId={draft?.id ?? null} ensureIdea={ensureDraft} editable />
+              <IdeaAttachments ideaId={draft?.id ?? null} ensureIdea={ensureDraft} editable={!reviewing} />
             </FormSection>
           </section>
         ) : null}
@@ -750,14 +782,15 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
               title="Review and submit"
             />
 
-            <div className={styles.readyBanner} data-ready={Boolean(catalog.approval_contract)}>
+            {reviewing ? null : <div className={styles.readyBanner} data-ready={Boolean(catalog.approval_contract)}>
               {catalog.approval_contract ? <CheckCircle2 size={24} /> : <Info size={24} />}
               <div><strong>{catalog.approval_contract ? "Ready to submit" : "Approvals not set up"}</strong><p>{catalog.approval_contract ? "Check the details below, then submit." : "Approvals aren't set up yet. Save a draft and ask a Workspace Admin."}</p></div>
-            </div>
+            </div>}
 
             <div className={styles.reviewLayout}><div>
-            <ReviewGroup title="Type and category" onEdit={() => goToStep(1)}>
+            <ReviewGroup title="Impact, type and category" onEdit={() => goToStep(1)}>
               <div className={styles.reviewGrid}>
+                <ReviewFact label="SQDCP pillars" value={form.impacts.map((key) => pillarName(key)).filter(Boolean).join(", ") || "Not provided"} />
                 <ReviewFact label="Idea type" value={titleCase(form.idea_type)} meta={form.idea_type === "project" ? [form.project_category, form.project_subtype].filter(Boolean).join(" · ") : "Focused improvement"} />
                 <ReviewFact label="Location" value={[selectedSite?.name, selectedDepartment?.name].filter(Boolean).join(" · ") || "Not provided"} />
                 <ReviewFact label="Category" value={selectedCategory?.name ?? "Not provided"} />
@@ -777,17 +810,15 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
               </div>
             </ReviewGroup>
 
-            <ReviewGroup title="Impact" onEdit={() => goToStep(3)}>
-              <div className={styles.reviewImpacts}>{form.impacts.map((key) => { const impact = impacts.find((item) => item.key === key); return impact ? <span key={key}><b>{impact.label}</b>{impact.name}</span> : null; })}</div>
+            <ReviewGroup title="Value" onEdit={() => goToStep(3)}>
               <div className={styles.reviewGrid}>
                 <ReviewFact label="Annual saving" value={formatCurrency(form.estimated_annual_saving, currencyCode)} meta={asUsd(form.estimated_annual_saving) ?? undefined} />
                 <ReviewFact label="Annual cost avoidance" value={formatCurrency(form.cost_avoidance, currencyCode)} meta={asUsd(form.cost_avoidance) ?? undefined} />
                 <ReviewFact label="Investment required" value={formatCurrency(form.investment_required, currencyCode)} meta={asUsd(form.investment_required) ?? undefined} />
                 <ReviewFact label="Indicative payback" value={payback === null ? "Not calculated" : `${payback.toFixed(1)} months`} />
               </div>
-              {form.impact_comment.trim() || form.financial_comment.trim() ? <div className={styles.reviewGrid}>
-                {form.impact_comment.trim() ? <ReviewFact label="Impact comments" value={form.impact_comment} /> : null}
-                {form.financial_comment.trim() ? <ReviewFact label="Financial comments" value={form.financial_comment} /> : null}
+              {form.financial_comment.trim() ? <div className={styles.reviewGrid}>
+                <ReviewFact label="Financial comments" value={form.financial_comment} />
               </div> : null}
             </ReviewGroup>
 
@@ -796,12 +827,12 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
             </ReviewGroup> : null}
 
             </div>
-            <ReviewGroup title="Who will approve it" tinted>
-              {catalog.approval_contract ? (
+            <ReviewGroup title="Who will approve it" description={reviewing ? undefined : "Based on the pillars, type and category you chose."} tinted>
+              {reviewing ? <div className={styles.missingWorkflow}><Info size={18} /><p>The approval route was set when the idea was submitted and does not change with these edits.</p></div> : catalog.approval_contract ? (
                 <div className={styles.workflowHeader}>
                   <div><Route size={20} /><p><strong>{catalog.approval_contract.name}</strong>{catalog.approval_contract.description ? <span>{catalog.approval_contract.description}</span> : null}</p></div>
                   <ol className={styles.workflow}>
-                    {catalog.approval_contract.stages.map((stage, index, all) => (
+                    {(reviewing ? [] : routeStages).map((stage, index, all) => (
                       <li key={stage.key}>
                         <span className={styles.stageNumber}>{all.slice(0, index + 1).filter((item, position) => position === 0 || !item.parallel_with_previous).length}</span>
                         <div><strong>{stage.name}</strong><p>{stage.assignee_name ?? titleCase(stage.approver_role)}{stage.parallel_with_previous ? " · at the same time as the step before" : ""}</p>{stage.assignee_email ? <small>{stage.assignee_email}</small> : null}</div>
@@ -820,14 +851,18 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
           <button type="button" className={styles.secondary} onClick={back}>
             <ArrowLeft size={16} />{step === 1 ? "Cancel" : `Back to ${backDestination}`}
           </button>
-          <span className={styles.saved} data-saved={Boolean(draft)}>{draft ? <CheckCircle2 size={16} aria-hidden="true" /> : <Clock3 size={16} aria-hidden="true" />}{draft ? `Saved as ${draft.reference}` : "Not saved yet"}</span>
+          {reviewing ? <span /> : <span className={styles.saved} data-saved={Boolean(draft)}>{draft ? <CheckCircle2 size={16} aria-hidden="true" /> : <Clock3 size={16} aria-hidden="true" />}{draft ? `Saved as ${draft.reference}` : "Not saved yet"}</span>}
           <div>
-            <button type="button" className={styles.secondary} data-tour="submit-save" onClick={() => void saveDraft()} disabled={Boolean(busy)}>
+            {reviewing ? null : <button type="button" className={styles.secondary} data-tour="submit-save" onClick={() => void saveDraft()} disabled={Boolean(busy)}>
               <Save size={16} />{busy === "save" ? "Saving…" : draft ? "Save changes" : "Save draft"}
-            </button>
+            </button>}
             {showContinue ? (
               <button type="button" className={styles.primary} onClick={next}>
                 Continue to {nextDestination}<ArrowRight size={16} />
+              </button>
+            ) : reviewing ? (
+              <button type="button" className={styles.primary} onClick={() => void saveReviewEdit()} disabled={Boolean(busy)}>
+                {busy === "submit" ? "Saving…" : "Save changes"}<Check size={16} />
               </button>
             ) : (
               <button type="button" className={styles.primary} onClick={() => void submit()} disabled={Boolean(busy) || !catalog.approval_contract}>

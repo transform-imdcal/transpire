@@ -3,6 +3,13 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, status
 
+from app.domains.ideas.approval_actions import (
+    AddApproverCommand,
+    ReverseDecisionCommand,
+    add_approver,
+    reverse_approval_decision,
+    review_edit_idea,
+)
 from app.domains.ideas.charter_defaults import (
     CharterDefaults,
     CharterDefaultsCommand,
@@ -411,6 +418,84 @@ async def post_delegate(
     except IdeaAccessError as error:
         raise HTTPException(
             status_code=403, detail="This approval item is assigned to another person."
+        ) from error
+    except IdeaValidationError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/{idea_id}/approvals/{stage_id}/add-approver", response_model=IdeaDetailRecord)
+async def post_add_approver(
+    idea_id: uuid.UUID,
+    stage_id: uuid.UUID,
+    command: AddApproverCommand,
+    identity: ContributorIdentity,
+    tenant: TenantDependency,
+    settings: SettingsDependency,
+    session: SessionDependency,
+) -> IdeaDetailRecord:
+    """The assigned approver brings someone else into their step; both must approve."""
+    try:
+        return await add_approver(
+            tenant.tenant_id, identity.user.id, idea_id, stage_id, command, settings, session
+        )
+    except IdeaNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Approval item not found.") from error
+    except IdeaAccessError as error:
+        raise HTTPException(
+            status_code=403, detail="This approval item is assigned to another person."
+        ) from error
+    except IdeaValidationError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/{idea_id}/approvals/{stage_id}/reverse", response_model=IdeaDetailRecord)
+async def post_reverse_decision(
+    idea_id: uuid.UUID,
+    stage_id: uuid.UUID,
+    command: ReverseDecisionCommand,
+    identity: AuthenticatedIdentity,
+    tenant: TenantDependency,
+    settings: SettingsDependency,
+    session: SessionDependency,
+) -> IdeaDetailRecord:
+    """A Workspace Admin reverses an approval decision, with a reason."""
+    try:
+        return await reverse_approval_decision(
+            tenant.tenant_id,
+            identity.user.id,
+            identity.roles,
+            idea_id,
+            stage_id,
+            command,
+            settings,
+            session,
+        )
+    except IdeaNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Approval item not found.") from error
+    except IdeaAccessError as error:
+        raise HTTPException(
+            status_code=403, detail="Only a Workspace Admin can reverse a decision."
+        ) from error
+    except IdeaValidationError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.put("/{idea_id}/review-edit", response_model=IdeaDetailRecord)
+async def put_review_edit(
+    idea_id: uuid.UUID,
+    command: IdeaUpsertCommand,
+    identity: ContributorIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> IdeaDetailRecord:
+    """An approver, or the submitter's HoD, corrects an idea that is in approval."""
+    try:
+        return await review_edit_idea(tenant.tenant_id, identity.user.id, idea_id, command, session)
+    except IdeaNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Idea not found.") from error
+    except IdeaAccessError as error:
+        raise HTTPException(
+            status_code=403, detail="Only approvers of this idea can edit it."
         ) from error
     except IdeaValidationError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error

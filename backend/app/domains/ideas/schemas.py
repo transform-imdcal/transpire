@@ -67,7 +67,9 @@ class IdeaRecord(BaseModel):
 class EditableIdeaRecord(IdeaUpsertCommand):
     id: uuid.UUID
     reference: str
-    status: Literal["draft", "needs_correction"]
+    # "submitted" only for an approver's (or the submitter's HoD's) review edit.
+    status: Literal["draft", "needs_correction", "submitted"]
+    edit_mode: Literal["owner", "reviewer"] = "owner"
     updated_at: datetime
     correction_reason: str | None = None
 
@@ -230,6 +232,8 @@ class ApprovalContractPreview(BaseModel):
     description: str
     version: int
     stages: list[ApprovalStagePreview]
+    # Condition blocks that choose which stages an idea goes through (see route_flow.py).
+    flow: list[dict[str, object]] = Field(default_factory=list)
 
 
 class IdeaSubmissionCatalog(BaseModel):
@@ -263,6 +267,10 @@ class ApprovalStageRecord(BaseModel):
     due_at: datetime | None
     actioned_at: datetime | None
     is_actionable: bool = False
+    # route, delegated, added (extra approver), returned (correction) or reopened (reversal).
+    origin: str = "route"
+    # A Workspace Admin may reverse this decision.
+    is_reversible: bool = False
 
 
 class CharterMilestone(BaseModel):
@@ -442,6 +450,8 @@ class IdeaDetailRecord(BaseModel):
     can_edit_charter: bool
     project_id: uuid.UUID | None = None
     can_edit_idea: bool
+    # An approver on the route, or the submitter's HoD, may correct the idea in approval.
+    can_review_edit: bool = False
     correction_reason: str | None
 
 

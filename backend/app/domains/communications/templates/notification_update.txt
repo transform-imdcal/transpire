@@ -1,0 +1,15 @@
+{{ event_label }}.
+
+Hi {{ recipient_name.split(' ')[0] }}, {% if relation %}as {{ people }}'s {{ relation }}, here is {% else %}here is {% endif %}an update you asked to hear about.
+
+{{ action_label }}: {{ action_url }}
+{% if secondary_url is defined %}{{ secondary_label }}: {{ secondary_url }}{% endif %}
+
+What happened: {{ event_summary }}
+Reference: {{ idea_reference }}
+Idea: {{ idea_title }}
+People involved: {{ people }}
+
+You get this because of the "{{ rule_name }}" notification rule set up by your Workspace Admins.
+
+{% include "_footer.txt" %}

@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowDown, Lightbulb, PlayCircle, Plus } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, Lightbulb, PlayCircle, Plus } from "lucide-react";
 import { useRef } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { TenantLink as Link } from "@/components/app/tenant-link";
@@ -9,15 +9,25 @@ import { GuideVideo, type GuideVideoHandle } from "@/components/learn/guide-vide
 import { RichText } from "@/components/learn/rich-text";
 import styles from "@/components/learn/learn.module.css";
 import { formatDuration, guideBySlug, sceneStart } from "@/lib/learn/guides";
-import { canContribute } from "@/lib/roles";
+import { useGuideStates } from "@/lib/learn/use-guide-states";
+import { canContribute, isWorkspaceAdmin } from "@/lib/roles";
 import { useSession } from "@/lib/use-session";
 
 export function GuideView({ slug, autoPlay }: { slug: string; autoPlay: boolean }) {
   const { session, loading } = useSession();
   const player = useRef<GuideVideoHandle>(null);
   const guide = guideBySlug(slug)!;
+  const { stateOf, ready } = useGuideStates(Boolean(session));
 
-  if (loading || !session) return <main className={styles.loading}>Opening the guide</main>;
+  if (loading || !session || !ready) return <main className={styles.loading}>Opening the guide</main>;
+  const state = stateOf(slug);
+  const admin = isWorkspaceAdmin(session.roles);
+  if (state !== "on" && !admin) return <AdminShell session={session} active="learn" eyebrow={<Link href="/learn">Learning Center</Link>} title={guide.title}>
+    <div className={styles.guideBlocked}>
+      <p>This guide isn&apos;t available in your workspace. Ask a Workspace Admin if you need it.</p>
+      <Link className={styles.secondary} href="/learn"><ArrowLeft size={16} aria-hidden="true" />Back to the Learning Center</Link>
+    </div>
+  </AdminShell>;
 
   return <AdminShell
     session={session}
@@ -27,6 +37,7 @@ export function GuideView({ slug, autoPlay }: { slug: string; autoPlay: boolean 
     description={`${formatDuration(guide.media.duration)} video · ${guide.steps} steps`}
     actions={canContribute(session.roles) ? <Link className={styles.primary} href="/ideas/new/v2"><Plus size={16} aria-hidden="true" />Submit an idea</Link> : undefined}
   >
+    {admin && state !== "on" ? <p className={styles.adminNote}>{state === "off" ? "Preview: this guide is turned off, so only Workspace Admins can open it." : "Preview: this guide is deleted from this workspace, so only Workspace Admins can open it."} Change it in <Link href="/admin/learning-media">Administration → Learning Center</Link>.</p> : null}
     <GuideVideo ref={player} guide={guide} autoPlay={autoPlay} />
     <a className={styles.readLink} href="#read-the-guide"><ArrowDown size={15} aria-hidden="true" />Prefer reading?</a>
 

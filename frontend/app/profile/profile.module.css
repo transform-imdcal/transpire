@@ -66,3 +66,14 @@
 .saveState[data-state="error"] { color: var(--tp-danger); font-weight: 650; }
 .fieldError { color: var(--tp-danger); font-size: var(--tp-text-xs); font-weight: 600; }
 .orgNote { grid-column: 1 / -1; color: var(--muted); font-size: var(--tp-text-xs); line-height: 1.45; }
+
+/* Per-email choices */
+.emailGroups { display: grid; gap: 1.1rem; }
+.emailGroup { display: grid; gap: .6rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.emailGroup h3 { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: var(--tp-text-xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.requiredEmail { display: flex; min-height: 4.5rem; align-items: center; justify-content: space-between; gap: 1rem; border: 1px dashed var(--line); border-radius: .25rem; padding: .8rem .9rem; }
+.requiredEmail > span { display: grid; gap: .2rem; }
+.requiredEmail strong { font-size: var(--tp-text-sm); }
+.requiredEmail small { color: var(--muted); font-size: var(--tp-text-xs); line-height: 1.4; }
+.requiredEmail em { display: inline-flex; flex: none; align-items: center; gap: .3rem; color: var(--muted); font-size: var(--tp-text-xs); font-style: normal; font-weight: 700; }
+@media (max-width: 720px) { .emailGroup { grid-template-columns: 1fr; } }

@@ -1,14 +1,19 @@
 import logging
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import func, select
+
 from app.core.config import Settings, get_settings
 from app.core.database import session_factory
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.communications.models import EmailDelivery, EmailDeliveryStatus
+from app.domains.communications.policy import DeliveryDecision, delivery_decision, load_policy
 from app.domains.communications.repositories import SQLAlchemyEmailDeliveryRepository
 from app.domains.communications.schemas import EmailMessage
 from app.domains.communications.security import decrypt_template_data
 from app.domains.communications.services import build_email_service
+from app.domains.identity.models import Membership, User
+from app.domains.tenants.models import Tenant
 
 logger = logging.getLogger(__name__)
 repository = SQLAlchemyEmailDeliveryRepository()
@@ -33,6 +38,34 @@ async def _mark_sent(delivery: EmailDelivery, provider_message_id: str) -> None:
         current.sent_at = datetime.now(UTC)
         current.locked_at = None
         current.last_error = None
+
+
+async def _decide(delivery: EmailDelivery, data: dict[str, object]) -> DeliveryDecision:
+    """Apply the workspace's notification policy and the recipient's own choices."""
+    async with session_factory() as session, session.begin():
+        await apply_tenant_to_transaction(session, delivery.tenant_id)
+        tenant = await session.get(Tenant, delivery.tenant_id)
+        profile = await session.scalar(
+            select(User.profile_settings)
+            .join(Membership, Membership.user_id == User.id)
+            .where(
+                Membership.tenant_id == delivery.tenant_id,
+                func.lower(User.email) == delivery.recipient.casefold(),
+            )
+            .limit(1)
+        )
+    return delivery_decision(load_policy(tenant), delivery.template_key, data, profile)
+
+
+async def _mark_suppressed(delivery: EmailDelivery, reason: str) -> None:
+    async with session_factory() as session, session.begin():
+        await apply_tenant_to_transaction(session, delivery.tenant_id)
+        current = await repository.get_for_tenant(session, delivery.tenant_id, delivery.id)
+        if current is None:
+            return
+        current.status = EmailDeliveryStatus.SUPPRESSED
+        current.locked_at = None
+        current.last_error = reason
 
 
 async def _mark_failed(
@@ -67,11 +100,17 @@ async def process_next_email(settings: Settings | None = None) -> bool:
             template_data.update(
                 decrypt_template_data(delivery.encrypted_template_data, resolved_settings)
             )
+        decision = await _decide(delivery, template_data)
+        if not decision.send:
+            await _mark_suppressed(delivery, decision.reason)
+            return True
+        if decision.intro:
+            template_data["custom_intro"] = decision.intro
         message = EmailMessage(
             tenant_id=delivery.tenant_id,
             recipient=delivery.recipient,
             template_key=delivery.template_key,
-            subject=delivery.subject,
+            subject=(decision.subject or delivery.subject)[:250],
             template_data=template_data,
             correlation_id=delivery.correlation_id,
         )

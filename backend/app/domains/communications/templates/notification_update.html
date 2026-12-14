@@ -1,0 +1,10 @@
+{% extends "base_modern.html" %}
+{% from "_components.html" import details, closing %}
+{% block preheader %}{{ event_label }}: {{ idea_reference }}.{% endblock %}
+{% block badge %}{{ rule_name }}{% endblock %}
+{% block title %}{{ event_label }}.{% endblock %}
+{% block intro %}Hi {{ recipient_name.split(' ')[0] }}, {% if relation %}as {{ people }}'s {{ relation }}, here is {% else %}here is {% endif %}an update you asked to hear about.{% endblock %}
+{% block body %}
+  {{ details([("What happened", event_summary), ("Reference", idea_reference), ("Idea", idea_title), ("People involved", people)]) }}
+  {{ closing("You get this because of the “" ~ rule_name ~ "” notification rule set up by your Workspace Admins.") }}
+{% endblock %}

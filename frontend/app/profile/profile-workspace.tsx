@@ -1,7 +1,7 @@
 "use client";
 
 import { isWorkspaceAdmin, roleNames } from "@/lib/roles";
-import { BellRing, Camera, Check, FileClock, LogOut, Trash2, TrendingUp, UserRound } from "lucide-react";
+import { BellRing, Camera, Check, FileClock, Lock, LogOut, Mail, Trash2, TrendingUp, UserRound } from "lucide-react";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
@@ -14,7 +14,9 @@ import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
 import styles from "./profile.module.css";
 
-type Settings = { email_idea_updates: boolean; email_approval_updates: boolean; compact_lists: boolean; timezone: string };
+type Settings = { email_idea_updates: boolean; email_approval_updates: boolean; email_opt_outs?: string[]; compact_lists: boolean; timezone: string };
+type EmailChoice = { key: string; group: string; label: string; description: string; can_turn_off: boolean; receiving: boolean };
+const emailGroups: Record<string, string> = { approvals: "Approvals", ideas: "Ideas", projects: "Projects" };
 type Profile = { display_name: string; email: string; tenant_name: string; roles: string[]; settings: Settings; contributions: Array<{ date: string; count: number }>; total_ideas: number; submitted_ideas: number; has_photo: boolean; avatar_updated_at: string | null;
   site_id: string | null; department_id: string | null; org_source: string;
   sites: OrgOption[]; departments: OrgOption[] };
@@ -39,6 +41,7 @@ export function ProfileWorkspace() {
   const savedKey = useRef("");
   const [busy, setBusy] = useState<"" | "photo" | "signout">("");
   const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const [emails, setEmails] = useState<EmailChoice[]>([]);
 
   useEffect(() => {
     if (!session) return;
@@ -49,6 +52,7 @@ export function ProfileWorkspace() {
       savedKey.current = JSON.stringify(loaded);
       setProfile(payload); setDraft(loaded);
     }).catch((error: Error) => setNotice({ tone: "error", text: error.message }));
+    apiRequest("/profile/emails").then(async (response) => { if (response.ok) setEmails(await response.json() as EmailChoice[]); }).catch(() => undefined);
   }, [session]);
 
   const weeks = useMemo(() => {
@@ -129,10 +133,22 @@ export function ProfileWorkspace() {
             <dl className={styles.facts}><div><dt>Organisation</dt><dd>{profile.tenant_name}</dd></div><div><dt>Access</dt><dd>{roleNames(profile.roles)}</dd></div></dl>
           </div>
         </SectionCard>
+        {emails.length ? <SectionCard icon={<Mail size={17} />} title="Emails" description="Turn off the emails you don't need. Some are required by your workspace.">
+          <div className={styles.emailGroups}>{Object.entries(emailGroups).map(([group, title]) => {
+            const items = emails.filter((item) => item.group === group);
+            if (!items.length) return null;
+            return <div key={group} className={styles.emailGroup}><h3>{title}</h3>{items.map((item) => item.can_turn_off
+              ? <Preference key={item.key} label={item.label} description={item.description} value={item.receiving} onChange={(value) => {
+                const next = emails.map((entry) => entry.key === item.key ? { ...entry, receiving: value } : entry);
+                setEmails(next);
+                // Per-email choices replace the two old blanket switches.
+                change({ settings: { ...draft.settings, email_idea_updates: true, email_approval_updates: true, email_opt_outs: next.filter((entry) => entry.can_turn_off && !entry.receiving).map((entry) => entry.key) } });
+              }} />
+              : <div key={item.key} className={styles.requiredEmail}><span><strong>{item.label}</strong><small>{item.description}</small></span><em><Lock size={13} aria-hidden="true" />Required</em></div>)}</div>;
+          })}</div>
+        </SectionCard> : null}
         <SectionCard icon={<BellRing size={17} />} title="Preferences">
           <div className={styles.preferences}>
-            <Preference label="Idea lifecycle emails" description="Receive status and charter updates for ideas you own." value={draft.settings.email_idea_updates} onChange={(value) => change({ settings: { ...draft.settings, email_idea_updates: value } })} />
-            <Preference label="Approval assignment emails" description="Be notified when an approval stage becomes yours." value={draft.settings.email_approval_updates} onChange={(value) => change({ settings: { ...draft.settings, email_approval_updates: value } })} />
             <Preference label="Compact list density" description="Show more list rows when this preference is supported." value={draft.settings.compact_lists} onChange={(value) => change({ settings: { ...draft.settings, compact_lists: value } })} />
             <div className={styles.timezone}><SelectField id="profile-timezone" name="timezone" label="Timezone" value={draft.settings.timezone} options={timezones} onChange={(value) => change({ settings: { ...draft.settings, timezone: value } })} /></div>
           </div>

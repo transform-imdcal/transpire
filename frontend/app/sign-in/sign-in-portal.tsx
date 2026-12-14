@@ -7,6 +7,7 @@ import { TenantLink as Link } from "@/components/app/tenant-link";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
 import { FormEvent, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { apiRequest, apiUrl } from "@/lib/api";
+import { useExistingSession } from "@/lib/use-existing-session";
 import { tenantPath, tenantSlugFromPathname } from "@/lib/tenant-routing";
 import styles from "./sign-in.module.css";
 
@@ -100,6 +101,12 @@ export function SignInPortal({ returnedWithSSOError = false, selectingSSOWorkspa
   const [quotePaused, setQuotePaused] = useState(false);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [loading, setLoading] = useState(selectingSSOWorkspace);
+  const { workspaceSlug: signedInWorkspace } = useExistingSession(!selectingSSOWorkspace && !returnedWithSSOError);
+
+  useEffect(() => {
+    // Already signed in (back button, a new tab, or "Keep me signed in"): go straight to the workspace.
+    if (signedInWorkspace) router.replace(tenantPath(signedInWorkspace, "/home"));
+  }, [signedInWorkspace, router]);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [message, setMessage] = useState(returnedWithSSOError ? "Microsoft sign-in could not be completed. Confirm you used the work account registered for this organisation, then try again." : "");
   const [messageTone, setMessageTone] = useState<"info" | "error">(returnedWithSSOError ? "error" : "info");

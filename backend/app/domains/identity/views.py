@@ -21,6 +21,7 @@ from app.domains.identity.controllers import (
     inspect_invitation,
     list_user_workspaces,
     read_session,
+    read_session_workspace,
     request_global_password_reset,
     reset_password,
     select_workspace,
@@ -171,6 +172,21 @@ async def get_current_session(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication is required.",
         ) from error
+
+
+@router.get("/current-workspace", response_model=WorkspaceChoice)
+async def get_current_workspace(
+    request: Request,
+    settings: SettingsDependency,
+    session: SessionDependency,
+) -> WorkspaceChoice:
+    workspace = await read_session_workspace(_session_cookie(request, settings), session)
+    if workspace is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication is required.",
+        )
+    return workspace
 
 
 @router.get("/workspaces", response_model=list[WorkspaceChoice])

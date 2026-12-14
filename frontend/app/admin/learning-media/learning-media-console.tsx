@@ -1,13 +1,17 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, ExternalLink, RefreshCw, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ExternalLink, RefreshCw, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { TenantLink as Link } from "@/components/app/tenant-link";
+import { GuideAdminControls } from "@/components/learn/guide-admin-controls";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DismissibleNotice } from "@/components/ui/dismissible-notice";
 import { SectionCard, StatusPill } from "@/components/ui/workspace";
 import { apiRequest } from "@/lib/api";
-import { guideBySlug } from "@/lib/learn/guides";
+import { formatDuration, guides } from "@/lib/learn/guides";
+import { useGuideStates, type GuideState } from "@/lib/learn/use-guide-states";
+import { roleName } from "@/lib/roles";
 import { sendUpload, type UploadForm } from "@/lib/upload";
 import { useAdminSession } from "@/lib/use-admin-session";
 import styles from "../admin.module.css";
@@ -21,13 +25,43 @@ const extension: Record<string, string> = { "video/mp4": ".mp4", "image/jpeg": "
 const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 const when = (value: string) => new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 
-/** Platform administrators replace Learning Center videos here; files go straight to the bucket. */
+const stateLabel: Record<GuideState, { text: string; tone: "success" | "warning" | "neutral" }> = {
+  on: { text: "On", tone: "success" },
+  off: { text: "Turned off", tone: "warning" },
+  deleted: { text: "Deleted", tone: "neutral" },
+};
+
+/**
+ * One page per Learning Center guide.
+ * - Workspace Admins turn a guide on or off for their workspace, or delete it from the workspace.
+ * - Platform administrators also replace its video files; those go straight to the bucket and
+ *   are shared by every workspace.
+ */
 export function LearningMediaConsole() {
-  const { session, loading } = useAdminSession("platform");
+  const { session, loading } = useAdminSession();
+  const platform = Boolean(session?.user.is_platform_admin);
+  const { stateOf, change, ready } = useGuideStates(Boolean(session));
   const [media, setMedia] = useState<MediaList | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
   const [progress, setProgress] = useState<Record<string, number>>({});
+  const [removing, setRemoving] = useState<{ guide: string; item: MediaFile } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const remove = async () => {
+    if (!removing) return;
+    const { guide, item } = removing;
+    setDeleting(true);
+    try {
+      const response = await apiRequest(`/platform/learning-media/${guide}/${item.file}`, { method: "DELETE" });
+      if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { detail?: string }).detail || "The file couldn't be deleted.");
+      setMedia((current) => current && { ...current, guides: current.guides.map((entry) => entry.slug !== guide ? entry : { ...entry, files: entry.files.map((existing) => existing.file === item.file ? { ...existing, size_bytes: null, uploaded_at: null } : existing) }) });
+      setNotice({ tone: "success", text: `${item.label} deleted. Upload a new one whenever you're ready.` });
+      setRemoving(null);
+    } catch (problem) {
+      setNotice({ tone: "error", text: (problem as Error).message });
+    } finally { setDeleting(false); }
+  };
 
   const load = useCallback(async () => {
     setError("");
@@ -36,15 +70,15 @@ export function LearningMediaConsole() {
       if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { detail?: string }).detail);
       setMedia(await response.json() as MediaList);
     } catch (problem) {
-      setError((problem as Error).message || "Learning media couldn't be loaded. Retry in a moment.");
+      setError((problem as Error).message || "Video files couldn't be loaded. Retry in a moment.");
     }
   }, []);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || !platform) return;
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
-  }, [load, session]);
+  }, [load, platform, session]);
 
   const upload = async (guide: string, item: MediaFile, file: File) => {
     const id = `${guide}/${item.file}`;
@@ -77,26 +111,41 @@ export function LearningMediaConsole() {
     }
   };
 
-  if (loading || !session) return <main className={styles.loading}>Opening Learning media</main>;
+  if (loading || !session || !ready) return <main className={styles.loading}>Opening the Learning Center settings</main>;
+
+  const setState = async (slug: string, title: string, state: GuideState) => {
+    setNotice(null);
+    try {
+      await change(slug, state);
+      setNotice({ tone: "success", text: state === "on" ? `“${title}” is on for everyone it's meant for.` : state === "off" ? `“${title}” is turned off. Only Workspace Admins can open it.` : `“${title}” is deleted from this workspace. Restore it here any time.` });
+    } catch (problem) { setNotice({ tone: "error", text: (problem as Error).message }); }
+  };
 
   return <AdminShell
     session={session}
     active="learning_media"
-    title="Learning media"
-    actions={media?.storage === "local" ? <StatusPill tone="warning" icon={<AlertTriangle size={14} aria-hidden="true" />}>Development storage</StatusPill> : undefined}
+    title="Learning Center"
+    description={platform ? "Choose which guides people in this workspace can open, and replace guide videos. Video files are shared by every workspace." : "Choose which guides people in this workspace can open. Turned-off and deleted guides disappear from the Learning Center; Workspace Admins can still preview them."}
+    actions={platform && media?.storage === "local" ? <StatusPill tone="warning" icon={<AlertTriangle size={14} aria-hidden="true" />}>Development storage</StatusPill> : undefined}
   >
     {notice ? <DismissibleNotice tone={notice.tone} onDismiss={() => setNotice(null)}>{notice.text}</DismissibleNotice> : null}
     {error ? <div className={own.error} role="alert"><p>{error}</p><button type="button" onClick={() => void load()}><RefreshCw size={15} aria-hidden="true" />Retry</button></div> : null}
-    {media ? media.guides.map((guide) => {
-      const page = guideBySlug(guide.slug);
+    <div className={own.stack}>{guides.map((page) => {
+      const state = stateOf(page.slug);
+      const guide = media?.guides.find((entry) => entry.slug === page.slug);
       return <SectionCard
-        key={guide.slug}
-        title={page?.title ?? guide.slug}
-        meta={`${guide.files.filter((item) => item.size_bytes !== null).length} of ${guide.files.length} uploaded`}
-        actions={page ? <Link className={own.open} href={`/learn/${guide.slug}`}>Open guide<ExternalLink size={14} aria-hidden="true" /></Link> : undefined}
+        key={page.slug}
+        className={own.guide}
+        title={page.title}
+        description={`${page.summary} ${formatDuration(page.media.duration)} video · ${page.steps} steps · for ${roleName(page.audience)} and above.`}
+        meta={<span className={own.meta}><StatusPill tone={stateLabel[state].tone}>{stateLabel[state].text}</StatusPill>{guide ? <span>{guide.files.filter((item) => item.size_bytes !== null).length} of {guide.files.length} files uploaded</span> : null}</span>}
+        actions={<div className={own.guideActions}>
+          <Link className={own.open} href={`/learn/${page.slug}`}>Preview<ExternalLink size={14} aria-hidden="true" /></Link>
+          <GuideAdminControls guide={page} state={state} onChange={(next) => setState(page.slug, page.title, next)} />
+        </div>}
         flush
       >
-        <div className={styles.tableWrap}>
+        {!platform ? null : !guide ? <p className={own.checking}>{error ? "Video files couldn't be loaded." : "Checking storage…"}</p> : <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead><tr><th>File</th><th>Status</th><th>Limit</th><th aria-label="Actions" /></tr></thead>
             <tbody>{guide.files.map((item) => {
@@ -115,12 +164,16 @@ export function LearningMediaConsole() {
                   <input id={inputId} className={own.input} type="file" accept={`${item.content_type},${extension[item.content_type]}`} disabled={sending !== undefined}
                     onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(guide.slug, item, file); }} />
                   <label htmlFor={inputId} className={own.upload} data-disabled={sending !== undefined}><Upload size={15} aria-hidden="true" />{item.size_bytes !== null ? "Replace" : "Upload"}</label>
+                  {item.size_bytes !== null && sending === undefined ? <button type="button" className={own.remove} onClick={() => setRemoving({ guide: guide.slug, item })} aria-label={`Delete ${item.label}`}><Trash2 size={15} aria-hidden="true" />Delete</button> : null}
                 </td>
               </tr>;
             })}</tbody>
           </table>
-        </div>
+        </div>}
       </SectionCard>;
-    }) : error ? null : <p className={own.file}>Checking storage…</p>}
+    })}</div>
+    <ConfirmDialog open={Boolean(removing)} title={`Delete ${removing?.item.label.toLowerCase() ?? "this file"}?`}
+      description="It's removed from storage for every workspace and can't be recovered. The guide's page stays; it shows no video until you upload a new file."
+      confirmLabel="Delete file" busyLabel="Deleting" busy={deleting} onClose={() => setRemoving(null)} onConfirm={remove} />
   </AdminShell>;
 }
