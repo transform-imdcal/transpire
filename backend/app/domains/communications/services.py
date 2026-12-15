@@ -52,6 +52,7 @@ SUPPORTED_TEMPLATES = frozenset(
         "comment_request",
         "endorsement_request",
         "idea_needs_correction",
+        "idea_reclassified",
         "idea_rejected",
         "privileged_role_granted",
         "role_changed",

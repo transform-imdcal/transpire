@@ -16,6 +16,8 @@ import { IdeaAttachments } from "@/components/ideas/idea-attachments";
 import { IdeaCase } from "@/components/ideas/idea-case";
 import { DecisionStamp, type Decision } from "@/components/ui/decision-stamp";
 import { CompletionRibbon } from "@/components/ui/completion-ribbon";
+import { DismissibleNotice } from "@/components/ui/dismissible-notice";
+import { ReclassifyButton, type ReclassifyState } from "@/components/ideas/reclassify-idea";
 import { ApprovalSection, NextStepBanner, useIdeaManagement } from "../idea-management";
 import styles from "./summary.module.css";
 
@@ -34,6 +36,8 @@ export type IdeaSummaryRecord = {
   shows_operational: boolean; shows_narrative: boolean; shows_contributor: boolean; shows_financials: boolean;
   /** Review outcome; only sent to the idea's owner, approvers and Workspace Admins. */
   decision?: Decision | null; decided_at?: string | null; decided_by?: string | null; decided_stage?: string | null; project_status?: string | null;
+  /** Workspace Admins only, on a submitted idea: its current classification for "Reclassify". */
+  reclassify?: ReclassifyState | null;
 };
 
 export const impactLabels: Record<string, string> = { safety: "Safety", quality: "Quality", delivery: "Delivery / OTIF", cost: "Cost", productivity: "People Productivity" };
@@ -48,6 +52,7 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
   const { session, loading } = useSession();
   const [idea, setIdea] = useState<IdeaSummaryRecord | null>(null);
   const [failure, setFailure] = useState<"" | "private" | "missing" | "error">("");
+  const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     setFailure("");
@@ -97,8 +102,12 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
     eyebrow={`${idea.reference} · ${idea.idea_type === "project" ? "Project" : "Kaizen"}`}
     title={idea.title}
     // The Idea Bank is open to everyone: they see the idea, not where it is in review.
-    actions={idea.can_manage && idea.status ? <IdeaStatusPill status={idea.status} /> : undefined}
+    actions={(idea.can_manage && idea.status) || idea.reclassify ? <div className={styles.headerActions}>
+      {idea.reclassify ? <ReclassifyButton ideaId={idea.id} current={idea.reclassify} onDone={(message) => { setNotice(message); void load(); }} /> : null}
+      {idea.can_manage && idea.status ? <IdeaStatusPill status={idea.status} /> : null}
+    </div> : undefined}
   >
+    {notice ? <DismissibleNotice onDismiss={() => setNotice("")}>{notice}</DismissibleNotice> : null}
     <div className={styles.sections}>
     {idea.can_manage ? <LifecycleNav ideaId={idea.id} reference={idea.reference} projectId={idea.project_id ?? null} stage={lifecycleStage(idea.status ?? "")} current="idea" rejected={idea.status === "rejected"} /> : null}
     {idea.can_manage ? <NextStepBanner management={management} /> : null}

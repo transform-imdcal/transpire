@@ -6,6 +6,7 @@ from sqlalchemy.orm import aliased
 
 from app.domains.configuration.models import ConfigurationItem
 from app.domains.ideas.models import Idea, IdeaBankPolicy, IdeaStatus
+from app.domains.ideas.org_fallback import effective_site_id
 from app.domains.identity.models import User
 
 
@@ -85,7 +86,7 @@ class SQLAlchemyIdeaRepository:
             .outerjoin(category, category.id == Idea.category_id)
             .outerjoin(subcategory, subcategory.id == Idea.subcategory_id)
             .outerjoin(process_area, process_area.id == Idea.process_area_id)
-            .outerjoin(site, site.id == Idea.site_id)
+            .outerjoin(site, site.id == effective_site_id())
             .outerjoin(department, department.id == Idea.department_id)
             .where(Idea.tenant_id == tenant_id, Idea.id == idea_id)
         )

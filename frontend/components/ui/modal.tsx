@@ -2,11 +2,14 @@
 
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import styles from "./modal.module.css";
 
 /**
  * A centred pop-up for working on one thing without leaving the page. Escape or the close button
  * closes it; clicking the backdrop does not, so a stray click never loses someone's place.
+ * Rendered at the end of <body>, so a dialog opened from the sticky title bar (or any other
+ * layer) still covers the whole page.
  */
 export function Modal({ title, subtitle, status, onClose, children, footer, size = "md" }: { title: ReactNode; subtitle?: ReactNode; status?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: "md" | "lg" }) {
   const titleId = useId();
@@ -32,7 +35,7 @@ export function Modal({ title, subtitle, status, onClose, children, footer, size
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("keydown", onKeyDown, true); previousFocus?.focus(); };
   }, []);
 
-  return <div className={styles.layer}>
+  return createPortal(<div className={styles.layer}>
     <div ref={dialog} className={styles.dialog} data-size={size} role="dialog" aria-modal="true" aria-labelledby={titleId}>
       <header className={styles.head}>
         <div className={styles.titles}><h2 id={titleId}>{title}</h2>{subtitle ? <p>{subtitle}</p> : null}</div>
@@ -42,5 +45,5 @@ export function Modal({ title, subtitle, status, onClose, children, footer, size
       <div className={styles.body}>{children}</div>
       {footer ? <footer className={styles.foot}>{footer}</footer> : null}
     </div>
-  </div>;
+  </div>, document.body);
 }

@@ -9,6 +9,7 @@ from sqlalchemy.orm import aliased
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.configuration.models import ConfigurationItem
 from app.domains.ideas.models import Idea, ProjectCharter
+from app.domains.ideas.org_fallback import effective_site_id
 from app.domains.identity.models import User
 from app.domains.projects.access import visible_idea_ids
 from app.domains.projects.models import Project, ProjectTeamMember
@@ -69,7 +70,9 @@ async def list_charters(
                 .outerjoin(leader, leader.id == ProjectCharter.leader_user_id)
                 .outerjoin(sponsor, sponsor.id == ProjectCharter.sponsor_user_id)
                 # The charter's own location wins; fall back to where the idea was raised.
-                .outerjoin(site, site.id == func.coalesce(ProjectCharter.site_id, Idea.site_id))
+                .outerjoin(
+                    site, site.id == func.coalesce(ProjectCharter.site_id, effective_site_id())
+                )
                 .outerjoin(
                     department,
                     department.id

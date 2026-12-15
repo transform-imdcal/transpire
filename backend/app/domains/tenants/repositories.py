@@ -155,6 +155,10 @@ class SQLAlchemyTenantRepository:
                 .where(
                     InvitationToken.tenant_id == tenant_id,
                     InvitationToken.accepted_at.is_(None),
+                    # Only people still waiting to join. Someone who accepted a newer link
+                    # (or signed in with SSO) still has older, revoked links from each resend;
+                    # those must not make an active member look "Invitation revoked".
+                    Membership.status == MembershipStatus.INVITED,
                 )
                 .order_by(InvitationToken.created_at.desc())
             )

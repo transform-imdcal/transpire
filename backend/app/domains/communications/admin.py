@@ -37,6 +37,7 @@ SAMPLE_SUBJECTS = {
     "idea_submission_confirmation": "We received your idea IDEA-2026-0042",
     "idea_needs_correction": "Changes requested on IDEA-2026-0042",
     "idea_rejected": "Decision on IDEA-2026-0042",
+    "idea_reclassified": "IDEA-2026-0042 was reclassified",
     "comment_posted": "New comment on IDEA-2026-0042",
     "endorsement_request": "Jordan Lee asked for your support",
     "project_charter_ready": "Approved: write the charter for IDEA-2026-0042",

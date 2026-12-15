@@ -53,6 +53,8 @@ from app.domains.ideas.models import (
     JoinRequestStatus,
     ProjectCharter,
 )
+from app.domains.ideas.org_fallback import effective_site_id
+from app.domains.ideas.reclassify import can_reclassify
 from app.domains.ideas.repositories import SQLAlchemyIdeaRepository
 from app.domains.ideas.route_flow import route_stages
 from app.domains.ideas.schemas import (
@@ -82,6 +84,7 @@ from app.domains.ideas.schemas import (
     JoinState,
     ProjectCharterCommand,
     ProjectCharterRecord,
+    ReclassifyState,
     TeamPerson,
 )
 from app.domains.identity.access import can_contribute, is_workspace_admin
@@ -810,6 +813,17 @@ async def get_idea_summary(
             can_manage=manager,
             # Same rule as the attachment endpoints: whoever can open the idea, never a draft.
             can_view_documents=idea.status != IdeaStatus.DRAFT,
+            reclassify=ReclassifyState(
+                idea_type=idea.idea_type,
+                project_category=idea.project_category,
+                project_subtype=idea.project_subtype,
+                site_id=idea.site_id,
+                department_id=idea.department_id,
+                category_id=idea.category_id,
+                subcategory_id=idea.subcategory_id,
+            )
+            if can_reclassify(idea, roles)
+            else None,
             shows_operational=visibility.operational,
             shows_narrative=visibility.narrative,
             shows_contributor=visibility.contributor,
@@ -1138,7 +1152,7 @@ async def get_idea_detail(
                     process_area.name,
                 )
                 .join(User, User.id == Idea.submitter_user_id)
-                .outerjoin(site, site.id == Idea.site_id)
+                .outerjoin(site, site.id == effective_site_id())
                 .outerjoin(department, department.id == Idea.department_id)
                 .outerjoin(category, category.id == Idea.category_id)
                 .outerjoin(subcategory, subcategory.id == Idea.subcategory_id)
@@ -2167,7 +2181,7 @@ async def get_charter_workspace(
                 .join(Idea, Idea.id == Project.idea_id)
                 .join(ProjectCharter, ProjectCharter.idea_id == Idea.id)
                 .join(User, User.id == Idea.submitter_user_id)
-                .outerjoin(site, site.id == Idea.site_id)
+                .outerjoin(site, site.id == effective_site_id())
                 .outerjoin(department, department.id == Idea.department_id)
                 .outerjoin(category, category.id == Idea.category_id)
                 .outerjoin(subcategory, subcategory.id == Idea.subcategory_id)

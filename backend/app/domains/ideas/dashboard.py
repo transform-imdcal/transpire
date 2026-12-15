@@ -27,6 +27,7 @@ from app.domains.ideas.leaderboard import (
     financial_year_of,
 )
 from app.domains.ideas.models import Idea, IdeaBankPolicy, IdeaStatus
+from app.domains.ideas.org_fallback import effective_site_id
 from app.domains.identity.access import is_workspace_admin
 from app.domains.identity.models import Membership, MembershipStatus
 from app.domains.identity.queries import contributing_membership
@@ -178,7 +179,7 @@ async def get_dashboard(
                     Idea.status != IdeaStatus.DRAFT,
                     Idea.submitted_at >= start,
                     Idea.submitted_at < end,
-                    *([Idea.site_id == site_id] if site_id else []),
+                    *([effective_site_id() == site_id] if site_id else []),
                 )
             )
         ).all()
@@ -207,7 +208,7 @@ async def get_dashboard(
             select(func.count(Idea.id)).where(
                 Idea.tenant_id == tenant_id,
                 Idea.status == IdeaStatus.SUBMITTED,
-                *([Idea.site_id == site_id] if site_id else []),
+                *([effective_site_id() == site_id] if site_id else []),
             )
         )
         site_rows = (
