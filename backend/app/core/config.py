@@ -193,6 +193,9 @@ class Settings(BaseSettings):
     attachment_max_files: int = Field(
         default=10, ge=1, le=50, validation_alias="ATTACHMENT_MAX_FILES"
     )
+    # LibreOffice's soffice, used to turn Excel/PowerPoint attachments into PDF for viewing.
+    # Empty: look it up on PATH (and the macOS app bundle). Not found: Office uploads are off.
+    office_converter_path: str = Field(default="", validation_alias="OFFICE_CONVERTER_PATH")
     development_tenant_slug: str = Field(
         default="transpire-local",
         validation_alias="DEV_TENANT_SLUG",

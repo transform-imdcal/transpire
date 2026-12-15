@@ -1,8 +1,9 @@
 """A person's site and department, as configured items.
 
 HR files carry a location and a department as free text. They are matched to the configured
-Sites and Departments by name or code (ignoring case), so the same lists drive the HR feed,
-people's profiles and the idea form. Anything that doesn't match is left alone.
+Sites and Departments by name, code or the HR text an item was made from (ignoring case and
+extra spaces), so the same lists drive the HR feed, people's profiles and the idea form.
+``directory.org_sync`` creates the items HR names that don't exist yet.
 """
 
 import uuid
@@ -12,6 +13,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domains.configuration.models import ConfigurationItem, DepartmentSite
+
+
+def _key(value: str) -> str:
+    return " ".join(value.split()).casefold()
 
 
 @dataclass
@@ -48,13 +53,15 @@ async def load_org_catalog(session: AsyncSession, tenant_id: uuid.UUID) -> OrgCa
     for item in items:
         if item.kind == "site":
             catalog.site_ids.add(item.id)
-            catalog.sites.setdefault(item.name.strip().casefold(), item.id)
+            catalog.sites.setdefault(_key(item.name), item.id)
             catalog.sites.setdefault(item.code.strip().casefold(), item.id)
+            if item.guidance.get("hr_name"):
+                catalog.sites.setdefault(_key(str(item.guidance["hr_name"])), item.id)
         else:
             catalog.department_ids.add(item.id)
-            catalog.departments.setdefault(item.name.strip().casefold(), []).append(
-                (item.id, item.applies_to_all_sites, scopes.get(item.id, set()))
-            )
+            entry = (item.id, item.applies_to_all_sites, scopes.get(item.id, set()))
+            for name in {_key(item.name), _key(str(item.guidance.get("hr_name") or ""))} - {""}:
+                catalog.departments.setdefault(name, []).append(entry)
     return catalog
 
 
@@ -62,8 +69,8 @@ def match_org(
     catalog: OrgCatalog, location: str, department: str
 ) -> tuple[uuid.UUID | None, uuid.UUID | None]:
     """The configured site and department for HR text, or None where nothing matches."""
-    site_id = catalog.sites.get(location.strip().casefold()) if location.strip() else None
-    candidates = catalog.departments.get(department.strip().casefold(), []) if department else []
+    site_id = catalog.sites.get(_key(location)) if location.strip() else None
+    candidates = catalog.departments.get(_key(department), []) if department else []
     # Prefer a department scoped to the person's site, then one for all sites.
     department_id = next(
         (item for item, _, sites in candidates if site_id and site_id in sites), None

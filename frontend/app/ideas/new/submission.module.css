@@ -36,6 +36,7 @@
 .formSection > header p, .reviewGroup > header p { max-width: 80ch; margin: .15rem 0 0; color: var(--muted); font-size: var(--tp-text-sm); line-height: 1.45; }
 .sectionBody, .reviewGroup > div { padding: 1.25rem; }
 .contextGrid, .grid, .gridThree, .reviewGrid, .reviewNarrative { display: grid; gap: 1.1rem 1.25rem; }
+.measureName { margin-bottom: 1.1rem; }
 
 /* Read-only profile facts */
 .readOnlyFact { display: grid; align-content: start; gap: .4rem; min-width: 0; }

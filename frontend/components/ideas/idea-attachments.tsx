@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, Eye, FileText, ImageIcon, Loader2, Paperclip, Trash2, UploadCloud, X } from "lucide-react";
+import { AlertCircle, Download, Eye, FileSpreadsheet, FileText, ImageIcon, Loader2, Presentation, Paperclip, Trash2, UploadCloud, X } from "lucide-react";
 import { DragEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { apiRequest, apiUrl } from "@/lib/api";
@@ -16,6 +16,8 @@ export type AttachmentRecord = {
   page_count: number | null;
   status: "pending" | "ready";
   has_preview: boolean;
+  /** Excel originals are downloaded; everything else opens in the view-only viewer. */
+  can_download?: boolean;
   uploaded_at: string;
   uploaded_by_name: string | null;
   can_remove: boolean;
@@ -26,7 +28,12 @@ type AttachmentList = { can_edit: boolean; policy: AttachmentPolicy; items: Atta
 type UploadIntent = { attachment: AttachmentRecord; upload: { target: "s3" | "api"; url: string; fields: Record<string, string> } };
 type Upload = { key: string; name: string; size: number; progress: number; phase: "uploading" | "checking" | "failed"; error?: string };
 
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
 const DEFAULT_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp"];
+// Some systems report no MIME type for Office files, so the extension stands in for it.
+const TYPE_BY_EXTENSION: Record<string, string> = { pdf: "application/pdf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", xlsx: XLSX, pptx: PPTX };
+const EXTENSION_BY_TYPE: Record<string, string> = { [XLSX]: ".xlsx", [PPTX]: ".pptx" };
 const PARALLEL_UPLOADS = 3;
 
 type Props = {
@@ -48,6 +55,8 @@ export function IdeaAttachments({ ideaId, ensureIdea, editable, hideWhenEmpty = 
   const [dragging, setDragging] = useState(false);
   const [removing, setRemoving] = useState<AttachmentRecord | null>(null);
   const [busyRemove, setBusyRemove] = useState(false);
+  // Before the draft exists there is no attachment list, but the upload box still needs the policy.
+  const [workspacePolicy, setWorkspacePolicy] = useState<AttachmentPolicy | null>(null);
 
   const load = useCallback(async (id: string) => {
     try {
@@ -66,7 +75,16 @@ export function IdeaAttachments({ ideaId, ensureIdea, editable, hideWhenEmpty = 
     return () => window.clearTimeout(timer);
   }, [ideaId, load]);
 
-  const policy = list?.policy;
+  useEffect(() => {
+    if (ideaId || !editable) return;
+    let cancelled = false;
+    void apiRequest("/files/attachment-policy")
+      .then(async (response) => { if (response.ok && !cancelled) setWorkspacePolicy(await response.json() as AttachmentPolicy); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [ideaId, editable]);
+
+  const policy = list?.policy ?? workspacePolicy ?? undefined;
   const accepted = policy?.accepted_types ?? DEFAULT_TYPES;
   const canEdit = editable && (list ? list.can_edit : true);
   const ready = list?.items ?? [];
@@ -76,7 +94,7 @@ export function IdeaAttachments({ ideaId, ensureIdea, editable, hideWhenEmpty = 
     try {
       const intentResponse = await apiRequest(`/ideas/${id}/attachments`, {
         method: "POST",
-        body: JSON.stringify({ file_name: file.name, size_bytes: file.size, content_type: file.type || "application/octet-stream" }),
+        body: JSON.stringify({ file_name: file.name, size_bytes: file.size, content_type: fileType(file) }),
       });
       const intentBody = await intentResponse.json().catch(() => null) as UploadIntent | { detail?: string } | null;
       if (!intentResponse.ok) throw new Error((intentBody as { detail?: string } | null)?.detail ?? "This file couldn't be added.");
@@ -165,7 +183,7 @@ export function IdeaAttachments({ ideaId, ensureIdea, editable, hideWhenEmpty = 
             id={inputId}
             type="file"
             multiple
-            accept={accepted.join(",")}
+            accept={[...accepted, ...accepted.map((type) => EXTENSION_BY_TYPE[type]).filter(Boolean)].join(",")}
             disabled={full || storageMissing || accepted.length === 0}
             onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; void addFiles(files); }}
           />
@@ -203,13 +221,15 @@ function ReadyBadge({ ideaId, item, canRemove, onRemove }: { ideaId: string; ite
   const scanning = item.scan_status === "pending";
   const blocked = item.scan_status === "blocked";
   const closed = pending || scanning || blocked;
+  const download = Boolean(item.can_download);
+  const open = () => { if (download) window.location.assign(apiUrl(`${base}/download`)); else setViewing(true); };
   return (
     <li className={styles.badge} data-pending={pending}>
-      <button type="button" className={styles.thumb} disabled={closed} onClick={() => setViewing(true)} onContextMenu={(event) => event.preventDefault()} aria-label={`View ${item.file_name}`}>
+      <button type="button" className={styles.thumb} disabled={closed} onClick={open} onContextMenu={download ? undefined : (event) => event.preventDefault()} aria-label={`${download ? "Download" : "View"} ${item.file_name}`}>
         {item.has_preview && !previewFailed && !closed
           // eslint-disable-next-line @next/next/no-img-element -- authenticated API image, not a static asset
-          ? <img src={apiUrl(`${base}/preview`)} alt="" loading="lazy" draggable={false} data-document={isPdf(item.content_type)} onError={() => setPreviewFailed(true)} />
-          : <span className={styles.placeholder}>{isPdf(item.content_type) ? <FileText size={30} /> : <ImageIcon size={30} />}</span>}
+          ? <img src={apiUrl(`${base}/preview`)} alt="" loading="lazy" draggable={false} data-document={!item.content_type.startsWith("image/")} onError={() => setPreviewFailed(true)} />
+          : <span className={styles.placeholder}>{fileIcon(item.content_type)}</span>}
         <span className={styles.kind}>{kindLabel(item.content_type)}</span>
         {pending ? <span className={styles.overlay}>Upload not finished</span> : null}
         {scanning ? <span className={styles.overlay}>Checking for viruses…</span> : null}
@@ -217,13 +237,14 @@ function ReadyBadge({ ideaId, item, canRemove, onRemove }: { ideaId: string; ite
       </button>
       <div className={styles.meta}>
         <strong title={item.file_name}>{item.file_name}</strong>
-        <small>{[formatSize(item.size_bytes), item.page_count && isPdf(item.content_type) ? `${item.page_count} ${item.page_count === 1 ? "page" : "pages"}` : null].filter(Boolean).join(" · ")}</small>
+        <small>{[formatSize(item.size_bytes), item.page_count && !item.content_type.startsWith("image/") ? countLabel(item.content_type, item.page_count) : null].filter(Boolean).join(" · ")}</small>
       </div>
       <div className={styles.actions}>
-        {!closed ? <button type="button" onClick={() => setViewing(true)} title="View"><Eye size={15} /><span className={styles.srOnly}>View {item.file_name}</span></button> : null}
+        {!closed && download ? <a href={apiUrl(`${base}/download`)} title="Download"><Download size={15} /><span className={styles.srOnly}>Download {item.file_name}</span></a> : null}
+        {!closed && !download ? <button type="button" onClick={() => setViewing(true)} title="View"><Eye size={15} /><span className={styles.srOnly}>View {item.file_name}</span></button> : null}
         {canRemove ? <button type="button" onClick={onRemove} title="Remove"><Trash2 size={15} /><span className={styles.srOnly}>Remove {item.file_name}</span></button> : null}
       </div>
-      {viewing ? <AttachmentViewer ideaId={ideaId} attachmentId={item.id} fileName={item.file_name} pageCount={item.page_count ?? 1} onClose={() => setViewing(false)} /> : null}
+      {viewing && !download ? <AttachmentViewer ideaId={ideaId} attachmentId={item.id} fileName={item.file_name} pageCount={item.page_count ?? 1} onClose={() => setViewing(false)} /> : null}
     </li>
   );
 }
@@ -248,13 +269,34 @@ function UploadBadge({ item, onDismiss }: { item: Upload; onDismiss: () => void 
   );
 }
 
-const isPdf = (type: string) => type === "application/pdf";
-const kindLabel = (type: string) => ({ "application/pdf": "PDF", "image/png": "PNG", "image/jpeg": "JPG", "image/webp": "WEBP" })[type] ?? "FILE";
+const kindLabel = (type: string) => ({ "application/pdf": "PDF", "image/png": "PNG", "image/jpeg": "JPG", "image/webp": "WEBP", [XLSX]: "XLSX", [PPTX]: "PPTX" })[type] ?? "FILE";
+
+function fileType(file: File) {
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const known = Object.values(TYPE_BY_EXTENSION);
+  if (file.type && known.includes(file.type)) return file.type;
+  return TYPE_BY_EXTENSION[extension] ?? (file.type || "application/octet-stream");
+}
+
+function fileIcon(type: string) {
+  if (type === XLSX) return <FileSpreadsheet size={30} />;
+  if (type === PPTX) return <Presentation size={30} />;
+  return type.startsWith("image/") ? <ImageIcon size={30} /> : <FileText size={30} />;
+}
+
+function countLabel(type: string, count: number) {
+  const noun = type === PPTX ? "slide" : "page";
+  return `${count} ${count === 1 ? noun : `${noun}s`}`;
+}
 
 function describeTypes(types: string[]) {
-  const pdf = types.includes("application/pdf");
-  const images = types.some((type) => type.startsWith("image/"));
-  return pdf && images ? "PDF, PNG, JPEG or WebP" : pdf ? "PDF only" : images ? "PNG, JPEG or WebP images" : "No file types allowed";
+  const kinds = [
+    types.includes("application/pdf") ? "PDF" : null,
+    types.some((type) => type.startsWith("image/")) ? "PNG, JPEG, WebP" : null,
+    types.includes(XLSX) ? "Excel" : null,
+    types.includes(PPTX) ? "PowerPoint" : null,
+  ].filter(Boolean);
+  return kinds.length ? kinds.join(", ") : "No file types allowed";
 }
 
 function formatSize(bytes: number) {

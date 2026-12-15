@@ -18,9 +18,11 @@ type Policy = {
   max_file_mb: number;
   allow_pdf: boolean;
   allow_images: boolean;
+  allow_office: boolean;
   platform_max_files: number;
   platform_max_file_mb: number;
   storage_ready: boolean;
+  office_ready: boolean;
 };
 
 export function AttachmentPolicyConsole() {
@@ -53,7 +55,7 @@ export function AttachmentPolicyConsole() {
     try {
       const response = await apiRequest("/admin/configuration/attachment-policy", {
         method: "PUT",
-        body: JSON.stringify({ max_files: policy.max_files, max_file_mb: policy.max_file_mb, allow_pdf: policy.allow_pdf, allow_images: policy.allow_images }),
+        body: JSON.stringify({ max_files: policy.max_files, max_file_mb: policy.max_file_mb, allow_pdf: policy.allow_pdf, allow_images: policy.allow_images, allow_office: policy.allow_office }),
       });
       const body = await response.json().catch(() => null) as Policy | { detail?: string | { msg: string }[] } | null;
       if (!response.ok) {
@@ -69,7 +71,7 @@ export function AttachmentPolicyConsole() {
   if (loading || !session) return <main className={shared.loading}>Loading administration</main>;
 
   const update = (change: Partial<Policy>) => setPolicy((current) => current ? { ...current, ...change } : current);
-  const toggle = (key: "allow_pdf" | "allow_images", label: string, hint: string) => policy ? (
+  const toggle = (key: "allow_pdf" | "allow_images" | "allow_office", label: string, hint: string) => policy ? (
     <button type="button" aria-pressed={policy[key]} onClick={() => update({ [key]: !policy[key] })}>
       <span><strong>{label}</strong><small>{hint}</small></span>
       <span className={styles.switch}><em aria-hidden="true">{policy[key] ? "On" : "Off"}</em><i data-on={policy[key]}><b /></i></span>
@@ -90,6 +92,7 @@ export function AttachmentPolicyConsole() {
             <div className={styles.policyToggles}>
               {toggle("allow_pdf", "PDF documents", "Reports, process maps, calculations. Reviewers see the first page as a preview.")}
               {toggle("allow_images", "Images", "PNG, JPEG or WebP photographs and screenshots.")}
+              {toggle("allow_office", "Excel and PowerPoint", policy.office_ready ? "Workbooks (.xlsx) can be downloaded by anyone who can open the idea. Presentations (.pptx) open in the view-only viewer." : "Workbooks (.xlsx) can be downloaded by anyone who can open the idea. Presentations (.pptx) need LibreOffice on the server.")}
             </div>
           </fieldset>
           <fieldset>

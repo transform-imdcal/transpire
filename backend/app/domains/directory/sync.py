@@ -35,12 +35,17 @@ from app.core.config import Settings
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.audit.controllers import record_audit_event
 from app.domains.configuration.models import WorkflowVersion
-from app.domains.configuration.org import load_org_catalog, match_org
+from app.domains.configuration.org import load_org_catalog
 from app.domains.directory.models import (
     DirectoryEmployee,
     DirectoryRun,
     DirectorySource,
     DirectorySourceDepartment,
+)
+from app.domains.directory.org_sync import (
+    apply_record_to_member,
+    ensure_org_from_directory,
+    fill_missing_org_on_records,
 )
 from app.domains.directory.parser import (
     ColumnsChangedError,
@@ -727,6 +732,8 @@ async def run_directory_sync(
         )
         refresh_display_names(records)
         directory = {record_.employee_id: record_ for record_ in records}
+        # Every HR location and department becomes a Site / Department if it isn't one yet.
+        org_changes = await ensure_org_from_directory(session, tenant_id)
         org = await load_org_catalog(session, tenant_id)
         members = await _members_by_email(session, tenant_id)
         by_user = {user.id: (membership, user) for membership, user in members.values()}
@@ -764,7 +771,7 @@ async def run_directory_sync(
             match = by_user.get(record_.user_id)
             if match is None:
                 continue
-            membership, _ = match
+            membership, user = match
             if (
                 membership.employee_number != record_.employee_id
                 and claimed.get(record_.user_id) == record_.employee_id
@@ -774,18 +781,9 @@ async def run_directory_sync(
                     numbers.pop(membership.employee_number, None)
                 membership.employee_number = record_.employee_id
                 numbers[record_.employee_id] = membership.id
-            # Site and department follow the HR file. A person may change theirs in their
-            # profile; the next HR file that says otherwise replaces it, silently.
+            # Name, site and department come from the HR file; the person can't change them.
             if record_.status == "active" and claimed.get(record_.user_id) == record_.employee_id:
-                site_id, department_id = match_org(
-                    org, record_.location, record_.effective_department
-                )
-                if site_id and membership.site_id != site_id:
-                    membership.site_id = site_id
-                    membership.org_source = "hr"
-                if department_id and membership.department_id != department_id:
-                    membership.department_id = department_id
-                    membership.org_source = "hr"
+                apply_record_to_member(org, record_, membership, user)
             if membership.status != MembershipStatus.INACTIVE:
                 if record_.access_review != "approved":
                     record_.access_review = "approved"
@@ -795,6 +793,10 @@ async def run_directory_sync(
             ):
                 # Back in the HR file after their access was removed: verify again.
                 record_.access_review = "pending"
+
+        await session.flush()
+        # Ideas and charters saved without a site/department take the submitter's HR ones.
+        records_filled = await fill_missing_org_on_records(session, tenant_id)
 
         awaiting = [
             record_
@@ -873,6 +875,9 @@ async def run_directory_sync(
                 "rerouted": len(reroutes),
                 "department_replaced": len(department_replaced),
                 "unresolved": len(unresolved),
+                "sites_added": len(org_changes.sites_added),
+                "departments_added": len(org_changes.departments_added),
+                "records_filled": records_filled,
             }
         )
         report.update(
@@ -892,6 +897,7 @@ async def run_directory_sync(
                 "department_review": department_review[:REPORT_LIST_LIMIT],
                 "unresolved": unresolved[:REPORT_LIST_LIMIT],
                 "reroutes": reroutes[:REPORT_LIST_LIMIT],
+                "org": org_changes.as_dict(),
             }
         )
         if force:

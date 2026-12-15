@@ -40,8 +40,8 @@ const labels: Record<Kind, { singular: string; plural: string }> = {
 
 type PageConfig = { route: AdminRoute; description: string; empty: string; related: Kind[] };
 const pages: Record<"site" | "department" | "category" | "capex_subtype", PageConfig> = {
-  site: { route: "sites", description: "Locations people choose when they submit an idea.", empty: "Add your first site so departments and ideas can be placed.", related: ["department"] },
-  department: { route: "departments", description: "Teams within your sites. Each department can be available at every site or only some.", empty: "Add sites first, then the departments that work at them.", related: ["site"] },
+  site: { route: "sites", description: "Locations people choose when they submit an idea. Added automatically from the HR directory.", empty: "Sites appear here after the first HR file. You can also add one yourself.", related: ["department"] },
+  department: { route: "departments", description: "Teams within your sites. Added automatically from the HR directory, at the sites where HR has people in them.", empty: "Departments appear here after the first HR file. You can also add one yourself.", related: ["site"] },
   category: { route: "categories", description: "SQDCP pillars, their categories and subcategories. Contributors see the categories of the pillars they pick.", empty: "Add the first category to start classifying ideas.", related: ["subcategory"] },
   capex_subtype: { route: "capex_subtypes", description: "The sub-categories people choose for a Capex Project. Deactivate one to stop new ideas using it; existing ideas keep theirs.", empty: "Add the first CAPEX sub-category people can choose.", related: [] },
 };
@@ -217,7 +217,7 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
           </tr></thead>
           <tbody>{visible.map((item) => <tr key={item.id} data-inactive={!item.is_active} data-selected={selectable && selected.has(item.id)}>
             {selectable ? <td className={styles.check}><input type="checkbox" aria-label={`Select ${item.name}`} checked={selected.has(item.id)} onChange={() => toggleOne(item.id)} /></td> : null}
-            <td><strong>{item.name}</strong></td>
+            <td><strong>{item.name}</strong>{item.guidance?.source === "hr" ? <> <span className={styles.code} title={`From the HR directory${item.guidance.hr_name && item.guidance.hr_name !== item.name ? `: ${String(item.guidance.hr_name)}` : ""}`}>HR</span></> : null}</td>
             <td><span className={styles.code}>{item.code}</span></td>
             {kind === "site" ? <td className={styles.numeric}>{departmentsAtSite(item)}</td> : null}
             {kind === "department" ? <td className={styles.scope}>{scopeLabel(item)}</td> : null}

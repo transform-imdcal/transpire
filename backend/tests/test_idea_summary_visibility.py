@@ -31,6 +31,7 @@ def _idea(status: IdeaStatus = IdeaStatus.APPROVED) -> SimpleNamespace:
         submitted_at=datetime(2026, 10, 23, tzinfo=UTC),
         submitter_user_id=OWNER,
         impacts=["cost"],
+        measure_name="Boiler efficiency",
         current_state="84",
         baseline_uom="units",
         target_state="34",

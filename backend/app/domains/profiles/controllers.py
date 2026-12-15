@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.configuration.models import ConfigurationItem, DepartmentSite
 from app.domains.configuration.org import load_org_catalog
+from app.domains.directory.models import DirectoryEmployee
+from app.domains.directory.org_sync import has_own_name, hr_record_for, refresh_member_from_hr
 from app.domains.ideas.models import Idea, IdeaStatus
 from app.domains.identity.models import Membership, User
 from app.domains.profiles.schemas import (
@@ -33,6 +35,18 @@ class InvalidProfilePhotoError(Exception):
     pass
 
 
+async def _hr_record(
+    session: AsyncSession, tenant_id: uuid.UUID, user_id: uuid.UUID, membership: Membership | None
+) -> DirectoryEmployee | None:
+    """The current HR record that owns this member's profile fields, if any."""
+    if membership is None:
+        return None
+    record = await hr_record_for(session, tenant_id, user_id)
+    if record is None or membership.employee_number not in (None, record.employee_id):
+        return None
+    return record
+
+
 def _detected_image_type(data: bytes) -> str | None:
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return "image/png"
@@ -53,6 +67,7 @@ async def read_profile(
     first_day = datetime.now(UTC).date() - timedelta(days=364)
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
+        await refresh_member_from_hr(session, tenant_id, user_id)
         user = await session.get(User, user_id)
         submitted_dates = list(
             (
@@ -84,6 +99,7 @@ async def read_profile(
             )
         )
         sites, departments = await _org_options(session, tenant_id)
+        hr = await _hr_record(session, tenant_id, user_id, membership)
         return ProfileSummary(
             display_name=user.display_name,
             email=user.email,
@@ -104,6 +120,8 @@ async def read_profile(
             org_source=membership.org_source if membership else "",
             sites=sites,
             departments=departments,
+            hr_managed=hr is not None,
+            name_from_hr=hr is not None and has_own_name(hr),
         )
 
 
@@ -159,19 +177,34 @@ async def update_profile(
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
         user = await session.get(User, user_id)
-        user.display_name = command.display_name.strip()
+        membership = await session.scalar(
+            select(Membership).where(
+                Membership.tenant_id == tenant_id, Membership.user_id == user_id
+            )
+        )
+        hr = await _hr_record(session, tenant_id, user_id, membership)
+        name = command.display_name.strip()
+        if hr is not None and has_own_name(hr) and name != user.display_name:
+            raise InvalidProfileError(
+                "Your name comes from the HR directory. Ask HR to correct it there."
+            )
+        user.display_name = name
         # Tour progress lives beside the editable settings; a profile save must not reset it.
         tours = (user.profile_settings or {}).get(TOURS_KEY)
         user.profile_settings = {
             **command.settings.model_dump(),
             **({TOURS_KEY: tours} if tours else {}),
         }
-        if {"site_id", "department_id"} & command.model_fields_set:
-            membership = await session.scalar(
-                select(Membership).where(
-                    Membership.tenant_id == tenant_id, Membership.user_id == user_id
+        if hr is not None and membership is not None:
+            if {"site_id", "department_id"} & command.model_fields_set and (
+                command.site_id != membership.site_id
+                or command.department_id != membership.department_id
+            ):
+                raise InvalidProfileError(
+                    "Your site and department come from the HR directory. "
+                    "Ask HR or a Workspace Admin to change them."
                 )
-            )
+        elif {"site_id", "department_id"} & command.model_fields_set:
             catalog = await load_org_catalog(session, tenant_id)
             if command.site_id and command.site_id not in catalog.site_ids:
                 raise InvalidProfileError("Choose a site from the list.")
@@ -181,7 +214,7 @@ async def update_profile(
                 membership.site_id != command.site_id
                 or membership.department_id != command.department_id
             ):
-                # The person's choice holds until the next HR file says otherwise.
+                # Only people with no HR record choose their own site and department.
                 membership.site_id = command.site_id
                 membership.department_id = command.department_id
                 membership.org_source = "self"

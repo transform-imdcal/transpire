@@ -4,7 +4,8 @@
 
 For each workspace it: fetches each HR source's report from its SFTP server (at most once
 per --fetch-every-hours), applies any file dropped into a source's inbox folder, deletes
-processed HR files older than the source's retention period, sends overdue approval
+processed HR files older than the source's retention period, creates the Sites and
+Departments HR names and refreshes HR-linked profiles, sends overdue approval
 reminders, runs the Notifications centre's rules (updates and digests), and clears uploads that were never finished. Every step is idempotent, so overlapping or repeated runs
 are harmless; a failure in one workspace never stops the others.
 """
@@ -19,6 +20,7 @@ from app.core.config import get_settings
 from app.core.database import session_factory
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.directory.models import DirectorySource
+from app.domains.directory.org_sync import refresh_hr_profiles
 from app.domains.directory.sftp_controllers import fetch_and_apply
 from app.domains.directory.sync import process_inbox, purge_old_copies
 from app.domains.files.controllers import purge_abandoned_uploads
@@ -83,6 +85,18 @@ async def run(only: str | None, fetch_every: timedelta, skip_sftp: bool) -> int:
                     session=session,
                 ):
                     print(f"{slug}: inbox {run_.file_name} -> {run_.status}")
+            async with session_factory() as session:
+                org = await refresh_hr_profiles(tenant_id, session)
+            if any(
+                org[key]
+                for key in (
+                    "sites_added",
+                    "departments_added",
+                    "profiles_updated",
+                    "records_filled",
+                )
+            ):
+                print(f"{slug}: HR directory refresh {org}")
             async with session_factory() as session:
                 removed = await purge_old_copies(
                     tenant_id=tenant_id, tenant_slug=slug, settings=settings, session=session

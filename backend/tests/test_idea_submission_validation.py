@@ -14,6 +14,7 @@ def submission_command(**overrides: object) -> IdeaUpsertCommand:
         "problem_statement": "Operators wait for verified tooling during changeovers.",
         "business_case": "Preparing tooling earlier will reduce avoidable downtime.",
         "impacts": ["delivery"],
+        "measure_name": "Changeover wait",
         "current_state": "22 minutes",
         "target_state": "5 minutes",
     }
@@ -39,3 +40,8 @@ def test_submission_requires_before_and_after() -> None:
 
     with pytest.raises(IdeaValidationError, match="current state, target state"):
         _validate_required_submission(command)
+
+
+def test_submission_requires_what_the_before_and_after_measure() -> None:
+    with pytest.raises(IdeaValidationError, match="what you are measuring"):
+        _validate_required_submission(submission_command(measure_name="  "))

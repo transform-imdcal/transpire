@@ -263,6 +263,7 @@ async def test_platform_provisioning_invitation_and_tenant_admin_journey() -> No
             "title": "Reduce repetitive packaging checks",
             "problem_statement": "Manual checks create delays during every packaging batch.",
             "business_case": "Standardise the check and capture results digitally.",
+            "measure_name": "Changeover wait",
             "current_state": "18 minutes per batch",
             "target_state": "8 minutes per batch",
             "impacts": ["delivery", "productivity"],

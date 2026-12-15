@@ -37,6 +37,7 @@ def test_charter_starts_from_the_approved_idea() -> None:
         estimated_annual_saving=Decimal(1850000),
         cost_avoidance=None,
         investment_required=Decimal(900000),
+        measure_name="",
     )
 
     charter = prefilled_charter(idea, leader=submitter, kpi_hint="Fuel use (units/day)")
@@ -49,6 +50,11 @@ def test_charter_starts_from_the_approved_idea() -> None:
     assert charter.kpi_name == "Fuel use (units/day)"
     assert charter.budget_approved == Decimal(900000)
     assert charter.sponsor == "" and charter.team_members == []
+
+    # What the submitter said the before/after measures beats the subcategory's suggestion.
+    idea.measure_name = "Boiler fuel per tonne of steam"
+    charter = prefilled_charter(idea, leader=submitter, kpi_hint="Fuel use (units/day)")
+    assert charter.kpi_name == "Boiler fuel per tonne of steam"
 
 
 def test_saving_without_delivery_fields_leaves_them_out() -> None:

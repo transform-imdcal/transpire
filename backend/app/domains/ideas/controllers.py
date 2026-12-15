@@ -158,6 +158,7 @@ def _editable_record(idea: Idea, correction_reason: str | None = None) -> Editab
         title=idea.title,
         problem_statement=idea.problem_statement,
         business_case=idea.business_case,
+        measure_name=idea.measure_name,
         current_state=idea.current_state,
         baseline_uom=idea.baseline_uom,
         target_state=idea.target_state,
@@ -310,6 +311,7 @@ def _validate_required_submission(command: IdeaUpsertCommand) -> None:
         ("title", command.title.strip()),
         ("problem statement", command.problem_statement.strip()),
         ("business case", command.business_case.strip()),
+        ("what you are measuring", command.measure_name.strip()),
         ("current state", command.current_state.strip()),
         ("target state", command.target_state.strip()),
         ("impact", command.impacts),
@@ -623,6 +625,7 @@ def bank_entry_fields(
         "subcategory": subcategory if operational else None,
         "process_area": process_area if operational else None,
         "impacts": idea.impacts if operational else None,
+        "measure_name": idea.measure_name if operational else None,
         "current_state": idea.current_state if operational else None,
         "baseline_uom": idea.baseline_uom if operational else None,
         "target_state": idea.target_state if operational else None,
@@ -739,10 +742,10 @@ async def get_idea_summary(
         )
         teams = await team_names_by_idea(session, tenant_id, [idea.id])
         join_state = await viewer_join_state(session, tenant_id, idea, user_id, roles)
-        is_owner_or_admin = idea.submitter_user_id == user_id or is_workspace_admin(roles)
+        # Only the owner answers requests to join their team; admins don't act on others' ideas.
         join_requests = (
             await pending_join_requests(session, tenant_id, idea_ids=[idea.id])
-            if is_owner_or_admin
+            if idea.submitter_user_id == user_id
             else []
         )
         project_id = await session.scalar(
@@ -819,6 +822,11 @@ async def get_catalog(
 ) -> IdeaSubmissionCatalog:
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
+        if user_id:
+            # New ideas start with the person's HR site and department.
+            from app.domains.directory.org_sync import refresh_member_from_hr
+
+            await refresh_member_from_hr(session, tenant_id, user_id)
         member = (
             await session.scalar(
                 select(Membership).where(
@@ -1218,6 +1226,7 @@ async def get_idea_detail(
             process_area=process_area_name,
             problem_statement=idea.problem_statement,
             business_case=idea.business_case,
+            measure_name=idea.measure_name,
             current_state=idea.current_state,
             baseline_uom=idea.baseline_uom,
             target_state=idea.target_state,
@@ -1953,7 +1962,7 @@ async def decide_join_request(
         )
         if idea is None:
             raise IdeaNotFoundError
-        if idea.submitter_user_id != user_id and not is_workspace_admin(roles):
+        if idea.submitter_user_id != user_id:
             raise IdeaAccessError
         request = await session.scalar(
             select(IdeaJoinRequest)
@@ -2092,7 +2101,7 @@ def prefilled_charter(idea: Idea, *, leader: User | None, kpi_hint: str) -> Proj
         target_completion_date=idea.target_completion_date,
         impact_areas=list(idea.impacts or []),
         benefit_type=benefit_type_for(idea.estimated_annual_saving, idea.cost_avoidance),
-        kpi_name=kpi_hint[:160],
+        kpi_name=(idea.measure_name.strip() or kpi_hint)[:160],
         budget_approved=idea.investment_required,
         team_members=[],
         team_membership_ids=[],
@@ -2205,6 +2214,7 @@ async def get_charter_workspace(
                 category=category_name,
                 subcategory=subcategory_name,
                 impacts=list(idea.impacts or []),
+                measure_name=idea.measure_name,
                 current_state=idea.current_state,
                 baseline_uom=idea.baseline_uom,
                 target_state=idea.target_state,

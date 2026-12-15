@@ -546,6 +546,10 @@ async def set_employee_department(
                 details={"from": before, "to": value, "hr_department": record.department},
             )
         await session.flush()
+        if before != value:
+            from app.domains.directory.org_sync import apply_hr_profiles
+
+            await apply_hr_profiles(session, tenant_id)
         manager_name = await session.scalar(
             select(DirectoryEmployee.display_name).where(
                 DirectoryEmployee.tenant_id == tenant_id,

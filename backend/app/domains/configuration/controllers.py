@@ -184,6 +184,11 @@ async def list_items(
 ) -> list[ConfigurationItemSummary]:
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
+        if kind in ("site", "department"):
+            # Sites and departments named in the HR directory are always listed.
+            from app.domains.directory.org_sync import ensure_org_from_directory
+
+            await ensure_org_from_directory(session, tenant_id)
         items = await repository.list_items(session, tenant_id, kind)
         site_ids = await repository.department_site_ids(
             session, tenant_id, [item.id for item in items if item.kind == "department"]

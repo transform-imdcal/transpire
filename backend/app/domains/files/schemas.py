@@ -10,12 +10,15 @@ class AttachmentPolicyRecord(BaseModel):
     max_file_mb: int
     allow_pdf: bool
     allow_images: bool
+    allow_office: bool
     # Platform ceilings, so the admin form can show the allowed range.
     platform_max_files: int
     platform_max_file_mb: int
     # MIME types the upload control accepts right now.
     accepted_types: list[str]
     storage_ready: bool
+    # LibreOffice is installed, so Excel/PowerPoint files can be converted for viewing.
+    office_ready: bool
 
 
 class AttachmentPolicyCommand(BaseModel):
@@ -23,6 +26,7 @@ class AttachmentPolicyCommand(BaseModel):
     max_file_mb: int = Field(ge=1, le=100)
     allow_pdf: bool
     allow_images: bool
+    allow_office: bool = True
 
 
 class AttachmentRecord(BaseModel):
@@ -33,6 +37,8 @@ class AttachmentRecord(BaseModel):
     page_count: int | None
     status: Literal["pending", "ready"]
     has_preview: bool
+    # Excel originals are downloaded; every other type is view-only.
+    can_download: bool = False
     uploaded_at: datetime
     uploaded_by_name: str | None
     can_remove: bool

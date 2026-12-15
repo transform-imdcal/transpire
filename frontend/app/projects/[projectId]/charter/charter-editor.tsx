@@ -29,7 +29,7 @@ type Charter = {
 type IdeaContext = {
   id: string; reference: string; title: string; idea_type: string; project_subtype: string | null; submitter_name: string; submitter_user_id: string;
   site_id: string | null; site: string | null; department_id: string | null; department: string | null; category: string | null; subcategory: string | null;
-  impacts: string[]; current_state: string; baseline_uom: string; target_state: string; target_uom: string; target_completion_date: string | null;
+  impacts: string[]; measure_name?: string; current_state: string; baseline_uom: string; target_state: string; target_uom: string; target_completion_date: string | null;
   estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; financial_currency?: string; kpi_hint: string; suggested_benefit_type: string;
 };
 type Workspace = { project_id: string; project_reference: string; project_status: string; can_edit: boolean; charter: Charter; idea: IdeaContext };
@@ -227,7 +227,7 @@ export function CharterEditor({ projectId, embedded = false, onOpenDelivery }: {
           <Fact label="Site">{catalog.sites.find((item) => item.id === draft.site_id)?.name ?? (draft.site_id === idea.site_id ? idea.site : null) ?? "Not set"}</Fact>
           <Fact label="Department">{catalog.departments.find((item) => item.id === draft.department_id)?.name ?? (draft.department_id === idea.department_id ? idea.department : null) ?? "Not set"}</Fact>
           <Fact label="KPI">{draft.kpi_name || "Not set"}</Fact>
-          <Fact label="Baseline → target">{`${measure(idea.current_state, idea.baseline_uom) || "Not set"} → ${measure(idea.target_state, idea.target_uom) || "Not set"}`}</Fact>
+          <Fact label="Baseline → target">{`${idea.measure_name ? `${idea.measure_name}: ` : ""}${measure(idea.current_state, idea.baseline_uom) || "Not set"} → ${measure(idea.target_state, idea.target_uom) || "Not set"}`}</Fact>
           <Fact label="Benefit type">{benefitTypes.find((type) => type.value === draft.benefit_type)?.label ?? draft.benefit_type}</Fact>
           <Fact label="SQDCP">{draft.impact_areas.map((value) => impacts.find((impact) => impact.value === value)?.label ?? value).join(", ") || "None"}</Fact>
           <Fact label="Budget approved">{draft.budget_approved ? money(draft.budget_approved, idea.financial_currency) : "Not set"}</Fact>
@@ -349,8 +349,9 @@ function withIdeaDefaults(charter: Charter, idea: IdeaContext): { charter: Chart
   return { charter: next, changed: JSON.stringify(next) !== JSON.stringify(charter) };
 }
 
-/** The KPI the idea already implies: the subcategory's suggested KPI, else what the before/after measures. */
+/** The KPI the idea already implies: what the submitter said they measure, else the subcategory's suggested KPI, else the title. */
 function kpiFromIdea(idea: IdeaContext) {
+  if (idea.measure_name?.trim()) return idea.measure_name.trim().slice(0, 160);
   const unit = idea.baseline_uom || idea.target_uom;
   const name = idea.kpi_hint || idea.subcategory || idea.title;
   return (unit && !idea.kpi_hint ? `${name} (${unit})` : name).slice(0, 160);

@@ -197,6 +197,7 @@ async def test_conditions_corrections_added_approvers_and_reversal() -> None:
             "subcategory_id": sub.json()["id"],
             "problem_statement": "Manual checks slow every batch in unit six.",
             "business_case": "Digital checks cut waiting time.",
+            "measure_name": "Changeover wait",
             "current_state": "18 minutes",
             "target_state": "8 minutes",
             "impacts": ["delivery"],

@@ -83,3 +83,4 @@ class AttachmentPolicy(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Ba
     max_file_mb: Mapped[int] = mapped_column(Integer, nullable=False, default=25)
     allow_pdf: Mapped[bool] = mapped_column(nullable=False, default=True)
     allow_images: Mapped[bool] = mapped_column(nullable=False, default=True)
+    allow_office: Mapped[bool] = mapped_column(nullable=False, default=True)

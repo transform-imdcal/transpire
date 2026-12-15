@@ -503,6 +503,10 @@ async def verify_employees(
             record.reviewed_by_user_id = actor.user.id
             invited.append(outcome)
         if invited or linked:
+            from app.domains.directory.org_sync import apply_hr_profiles
+
+            await session.flush()
+            await apply_hr_profiles(session, tenant_id)
             record_audit_event(
                 session,
                 tenant_id=tenant_id,

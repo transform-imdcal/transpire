@@ -79,6 +79,8 @@ class Idea(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(120), nullable=False, default="")
     problem_statement: Mapped[str] = mapped_column(Text, nullable=False, default="")
     business_case: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # What the before/after figures measure, e.g. "Tooling wait per changeover".
+    measure_name: Mapped[str] = mapped_column(String(160), nullable=False, default="")
     current_state: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     baseline_uom: Mapped[str] = mapped_column(String(40), nullable=False, default="")
     target_state: Mapped[str] = mapped_column(String(500), nullable=False, default="")
