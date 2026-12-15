@@ -15,6 +15,7 @@ export const config = {
     "/learn/:path*",
     "/leaderboard/:path*",
     "/notifications/:path*",
+    "/people/:path*",
     "/profile/:path*",
     "/projects/:path*",
   ],

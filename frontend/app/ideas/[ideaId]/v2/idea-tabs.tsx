@@ -12,6 +12,7 @@ import { IdeaStatusPill } from "@/components/ui/idea-status";
 import { DecisionStamp } from "@/components/ui/decision-stamp";
 import { CompletionRibbon } from "@/components/ui/completion-ribbon";
 import { PersonAvatar } from "@/components/ui/person-avatar";
+import { PersonLink } from "@/components/ui/person-link";
 import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
@@ -136,7 +137,7 @@ function Overview({ idea, viewerId, organisation, onChanged }: { idea: IdeaSumma
 
     <Section title="Details">
       <dl className={styles.facts}>
-        <Fact label="Submitted by">{idea.shows_contributor ? idea.contributor ?? "Unknown" : null}</Fact>
+        <Fact label="Submitted by">{idea.shows_contributor ? <PersonLink userId={idea.submitter_user_id}>{idea.contributor ?? "Unknown"}</PersonLink> : null}</Fact>
         <Fact label="Submitted">{idea.submitted_at ? formatDate(idea.submitted_at) : "Not yet"}</Fact>
         <Fact label="Category">{[idea.category ?? "Unclassified", idea.shows_operational ? idea.subcategory : null].filter(Boolean).join(" · ")}</Fact>
         <Fact label="Site">{idea.shows_operational ? idea.site ?? "Not provided" : null}</Fact>
@@ -147,7 +148,7 @@ function Overview({ idea, viewerId, organisation, onChanged }: { idea: IdeaSumma
     <div className={styles.columns}>
       <Section title="Team">
         <ul className={styles.people}>
-          {teamPeople(idea).map((person) => <li key={person.user_id ?? person.name}><PersonAvatar name={person.name} userId={person.user_id} photoVersion={person.photo_version} /><div><strong>{person.name}</strong><small>{person.role === "owner" ? "Owner" : "Team member"}</small></div></li>)}
+          {teamPeople(idea).map((person) => <li key={person.user_id ?? person.name}><PersonAvatar name={person.name} userId={person.user_id} photoVersion={person.photo_version} /><div><strong><PersonLink userId={person.user_id}>{person.name}</PersonLink></strong><small>{person.role === "owner" ? "Owner" : "Team member"}</small></div></li>)}
         </ul>
         <JoinPanel idea={idea} onChanged={onChanged} />
         {idea.join_requests.length ? <JoinRequests ideaId={idea.id} requests={idea.join_requests} onChanged={onChanged} /> : null}

@@ -5,12 +5,13 @@ import { TenantLink as Link } from "@/components/app/tenant-link";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
 import { useCallback, useEffect, useState } from "react";
 import { DismissibleNotice } from "@/components/ui/dismissible-notice";
+import { PersonLink } from "@/components/ui/person-link";
 import { SearchField } from "@/components/ui/search-field";
 import { SectionCard, StatusPill } from "@/components/ui/workspace";
 import { apiRequest, type SessionIdentity } from "@/lib/api";
 import styles from "./audit.module.css";
 
-type AuditEvent = { id: string; event_type: string; entity_type: string; entity_id: string | null; entity_reference: string | null; summary: string; details: Record<string, unknown>; actor_name: string | null; actor_email: string | null; subject_name: string | null; created_at: string };
+type AuditEvent = { id: string; event_type: string; entity_type: string; entity_id: string | null; entity_reference: string | null; summary: string; details: Record<string, unknown>; actor_name: string | null; actor_email: string | null; actor_user_id?: string | null; subject_name: string | null; created_at: string };
 type AuditPage = { items: AuditEvent[]; total: number; page: number; page_size: number; tenant_scope: boolean };
 
 export function AuditLog({ session, embedded = false }: { session: SessionIdentity; embedded?: boolean }) {
@@ -45,7 +46,7 @@ export function AuditLog({ session, embedded = false }: { session: SessionIdenti
     <SectionCard className={styles.events} icon={<History size={17} />} title="Events" description="A permanent record of who changed what, and when." meta={data ? `${data.total} ${data.total === 1 ? "event" : "events"}` : undefined} flush>
       {data?.items.length ? <div className={styles.tableWrap}><table><thead><tr><th>When</th><th>Who</th><th>Event</th><th>What happened</th><th><span className={styles.srOnly}>Open</span></th></tr></thead><tbody>{data.items.map((event) => { const { Icon, tone } = eventStyle(event.event_type); return <tr key={event.id}>
         <td data-label="When"><time dateTime={event.created_at}>{formatDateTime(event.created_at)}</time></td>
-        <td data-label="Who"><strong>{event.actor_name || "System"}</strong>{event.actor_email ? <small>{event.actor_email}</small> : null}</td>
+        <td data-label="Who"><strong>{event.actor_name ? <PersonLink userId={event.actor_user_id}>{event.actor_name}</PersonLink> : "System"}</strong>{event.actor_email ? <small>{event.actor_email}</small> : null}</td>
         <td data-label="Event"><StatusPill tone={tone} icon={<Icon size={14} aria-hidden="true" />}>{eventLabel(event.event_type)}</StatusPill></td>
         <td data-label="What happened"><span className={styles.summary}>{event.summary}</span>{event.entity_reference || event.details.approval_round ? <div className={styles.metadata}>{event.entity_reference ? <span>{event.entity_reference}</span> : null}{event.details.approval_round ? <span>Round {String(event.details.approval_round)}</span> : null}</div> : null}</td>
         <td className={styles.open}>{event.entity_type === "idea" && event.entity_id && event.event_type !== "idea.draft_deleted" ? <Link href={`/ideas/${event.entity_id}`} aria-label={`Open ${event.entity_reference ?? "idea"}`}><ArrowRight size={16} /></Link> : null}</td>

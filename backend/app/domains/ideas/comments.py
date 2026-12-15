@@ -44,6 +44,7 @@ class CommentRecord(BaseModel):
     parent_id: uuid.UUID | None
     round_number: int
     author_name: str
+    author_user_id: uuid.UUID | None = None
     author_role: str  # "approver" | "submitter" | "consulted" | "admin"
     body: str
     created_at: datetime
@@ -218,6 +219,7 @@ async def get_comment_thread(
                     parent_id=comment.parent_id,
                     round_number=comment.round_number,
                     author_name=name,
+                    author_user_id=comment.author_user_id,
                     author_role=role_of(comment.author_user_id),
                     body=comment.body,
                     created_at=comment.created_at,

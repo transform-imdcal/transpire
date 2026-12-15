@@ -2,6 +2,7 @@
 
 import { Check, HandHeart, Search, Send, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { PersonLink } from "@/components/ui/person-link";
 import { apiRequest } from "@/lib/api";
 import styles from "./idea-endorsements.module.css";
 
@@ -68,7 +69,7 @@ export function IdeaEndorsements({ ideaId, viewerId, headingLevel = 2, bare = fa
             <li key={item.id}>
               <span className={styles.avatar} aria-hidden="true">{initials(item.endorser_name)}</span>
               <div>
-                <strong>{item.endorser_name}{item.is_me ? " (you)" : ""}</strong>
+                <strong><PersonLink userId={item.endorser_user_id}>{item.endorser_name}</PersonLink>{item.is_me ? " (you)" : ""}</strong>
                 {item.comment ? <q>{item.comment}</q> : null}
                 <small>Endorsed {formatDate(item.responded_at ?? item.requested_at)}</small>
               </div>
@@ -148,7 +149,7 @@ function Outstanding({ ideaId, items, onChanged }: { ideaId: string; items: Endo
       <ul>
         {items.map((item) => (
           <li key={item.id}>
-            <span>{item.endorser_name}</span>
+            <span><PersonLink userId={item.endorser_user_id}>{item.endorser_name}</PersonLink></span>
             <em data-status={item.status}>{item.status === "requested" ? "Waiting" : "Declined"}</em>
             {item.status === "requested" ? <button type="button" disabled={busy === item.id} onClick={() => void withdraw(item)}>{busy === item.id ? "Withdrawing" : "Withdraw"}</button> : item.comment ? <small>“{item.comment}”</small> : null}
           </li>

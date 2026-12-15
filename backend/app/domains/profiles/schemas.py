@@ -12,6 +12,8 @@ class ProfileSettings(BaseModel):
     # notification policy decides which ones they may turn off.
     email_opt_outs: list[str] = Field(default_factory=list, max_length=40)
     compact_lists: bool = False
+    # Show this year's savings on the public profile colleagues open. Off unless chosen.
+    show_savings_on_profile: bool = False
     timezone: Literal[
         "Asia/Kolkata", "UTC", "Europe/London", "America/New_York", "Asia/Singapore"
     ] = "Asia/Kolkata"
@@ -83,3 +85,69 @@ class ProfileSummary(BaseModel):
 class ProfilePhotoResult(BaseModel):
     message: str = "Profile photo updated."
     avatar_updated_at: datetime
+
+
+class PublicContribution(BaseModel):
+    """This financial year, counted as the leaderboard counts it."""
+
+    financial_year: int  # 2026 means FY 2026–27 (April 2026 to March 2027)
+    submitted: int
+    approved: int
+    implemented: int
+    endorsements_received: int
+    # ₹ lakhs. None unless the person chose to show it and the viewer may see financials.
+    savings_lakhs: float | None = None
+    calendar: list[ContributionDay]
+
+
+class PublicStanding(BaseModel):
+    rank: int | None
+    people_ranked: int
+    ranked_by: Literal["savings", "delivery"]
+
+
+class SharedIdea(BaseModel):
+    id: uuid.UUID
+    reference: str
+    title: str
+    status: str
+    viewer_role: str  # owner | team | endorser
+    person_role: str
+
+
+class ProfileActionIdea(BaseModel):
+    """One of the viewer's own ideas, and whether it can go to this person."""
+
+    id: uuid.UUID
+    reference: str
+    title: str
+    status: str
+    endorse_blocked: str | None = None
+    team_blocked: str | None = None
+
+
+class PublicProfile(BaseModel):
+    user_id: uuid.UUID
+    display_name: str
+    email: EmailStr
+    role: str
+    site: str | None = None
+    department: str | None = None
+    organisation: str | None = None
+    has_photo: bool
+    photo_version: int | None = None
+    # Coarse on purpose: the day of the latest sign-in, never the time.
+    last_signed_in_on: date | None = None
+    active: bool
+    is_me: bool
+    contribution: PublicContribution
+    standing: PublicStanding
+    shared_ideas: list[SharedIdea] = Field(default_factory=list)
+    # The viewer's own ideas for "Ask to endorse" and "Invite to team"; empty when the
+    # viewer can't ask (a Viewer, or their own profile) or the person can't take part.
+    my_ideas: list[ProfileActionIdea] = Field(default_factory=list)
+    can_request: bool = False
+
+
+class TeamInviteCommand(BaseModel):
+    idea_id: uuid.UUID

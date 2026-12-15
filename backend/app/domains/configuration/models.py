@@ -51,6 +51,11 @@ class ConfigurationItem(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, B
     guidance: Mapped[dict[str, object]] = mapped_column(
         "metadata", JSONB, nullable=False, default=dict
     )
+    # Sites only: the HR location texts that place people at this site. An entry with * or ?
+    # is a pattern (``neou_*``), so new cost centres join without a new site appearing.
+    hr_names: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
 
 
 class DepartmentSite(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):

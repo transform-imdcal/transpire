@@ -92,3 +92,25 @@
 .prompts legend { padding: 0 0 .4rem; font-weight: 650; font-size: var(--tp-text-sm); }
 .prompts legend span { font-weight: 500; color: var(--subtle); margin-left: .35rem; }
 .prompts textarea { resize: vertical; font: inherit; font-size: var(--tp-control-value); line-height: 1.45; }
+
+/* Sites: HR locations and grouping */
+.hrSummary { display: block; margin-top: .15rem; color: var(--muted); font-size: var(--tp-text-xs); }
+.hrNames { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .5rem; padding: 0; list-style: none; }
+.hrNames li { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid var(--line); border-radius: .3rem; padding: .15rem .25rem .15rem .5rem; background: var(--tp-surface); font-size: var(--tp-text-xs); }
+.hrNames li[data-pattern="true"] { border-color: var(--blue); background: var(--tp-blue-soft); }
+.hrNames code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.hrNames small { color: var(--muted); }
+.hrNames button { display: inline-flex; width: 1.5rem; height: 1.5rem; cursor: pointer; align-items: center; justify-content: center; border: 0; border-radius: .2rem; background: transparent; color: var(--muted); }
+.hrNames button:hover { background: var(--panel); color: var(--ink); }
+.hrNameAdd { display: flex; gap: .5rem; }
+.hrNameAdd input { flex: 1; min-width: 0; }
+.hrNameAdd .secondary { min-height: auto; gap: .3rem; }
+.groupSites { display: grid; gap: .75rem; margin-top: 1.5rem; border-top: 1px solid var(--line); padding-top: 1.25rem; }
+.groupSites h3 { margin: 0; font-size: var(--tp-text-base); }
+.groupSites p { margin: 0; font-size: var(--tp-text-sm); }
+.groupSites > .secondary { justify-self: start; gap: .3rem; }
+.groupList { max-height: 18rem; overflow-y: auto; }
+.groupList small { color: var(--muted); }
+.groupSummary { display: grid; gap: .2rem; border: 1px solid var(--blue); border-radius: .35rem; padding: .7rem .8rem; background: var(--tp-blue-soft); font-size: var(--tp-text-sm); }
+.groupSummary small { color: var(--muted); }
+.groupError { margin: 0; color: var(--tp-danger); font-size: var(--tp-text-sm); }

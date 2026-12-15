@@ -14,6 +14,7 @@ class AuditEventRecord(BaseModel):
     details: dict[str, object]
     actor_name: str | None
     actor_email: str | None
+    actor_user_id: uuid.UUID | None = None
     subject_name: str | None
     created_at: datetime
 

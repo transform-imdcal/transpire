@@ -123,6 +123,9 @@ async def list_charters(
                     leader_name=leader_name or charter.leader or project.lead_name or None,
                     sponsor_name=sponsor_name or charter.sponsor or None,
                     owner_name=owner_name,
+                    leader_user_id=charter.leader_user_id if leader_name else None,
+                    sponsor_user_id=charter.sponsor_user_id if sponsor_name else None,
+                    owner_user_id=idea.submitter_user_id,
                     site=site_name,
                     department=department_name,
                     target_completion_date=charter.target_completion_date

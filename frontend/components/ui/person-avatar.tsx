@@ -21,7 +21,7 @@ function loadPhoto(userId: string, version: number) {
 }
 
 /** A colleague's photo when they have one, otherwise their initials. */
-export function PersonAvatar({ name, userId, photoVersion, size = "md" }: { name: string; userId?: string | null; photoVersion?: number | null; size?: "sm" | "md" }) {
+export function PersonAvatar({ name, userId, photoVersion, size = "md" }: { name: string; userId?: string | null; photoVersion?: number | null; size?: "sm" | "md" | "lg" }) {
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     if (!userId || !photoVersion) return;

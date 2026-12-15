@@ -8,6 +8,7 @@ import { IdeaEndorsements } from "@/components/ideas/idea-endorsements";
 import { IdeaStatusPill } from "@/components/ui/idea-status";
 import { initials } from "@/components/ui/people";
 import { PersonAvatar } from "@/components/ui/person-avatar";
+import { PersonLink } from "@/components/ui/person-link";
 import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
@@ -22,11 +23,11 @@ import { ApprovalSection, NextStepBanner, useIdeaManagement } from "../idea-mana
 import styles from "./summary.module.css";
 
 type JoinState = "owner" | "member" | "pending" | "available" | "closed" | "not_allowed";
-type JoinRequest = { id: string; requester_name: string; requester_email: string; message: string; created_at: string };
+type JoinRequest = { id: string; requester_name: string; requester_email: string; requester_user_id?: string | null; message: string; created_at: string };
 type JourneyStage = { stage_name: string; status: string; round_number: number; stage_order: number };
 export type IdeaSummaryRecord = {
   id: string; reference: string; title: string; status: string | null; idea_type: string; category: string | null; submitted_at: string | null;
-  contributor: string | null; subcategory: string | null; process_area: string | null; impacts: string[] | null;
+  contributor: string | null; submitter_user_id?: string | null; subcategory: string | null; process_area: string | null; impacts: string[] | null;
   measure_name?: string | null; current_state: string | null; baseline_uom: string | null; target_state: string | null; target_uom: string | null;
   problem_statement: string | null; business_case: string | null;
   estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; financial_currency?: string; impact_comment?: string | null; financial_comment?: string | null;
@@ -115,7 +116,7 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
     {idea.project_status === "success" ? <CompletionRibbon /> : null}
     {idea.decision ? <div className={styles.stampSlot} data-below-ribbon={idea.project_status === "success" || undefined}><DecisionStamp decision={idea.decision} decidedAt={idea.decided_at} decidedBy={idea.decided_by} stage={idea.decided_stage} organisation={session.tenant.name} /></div> : null}
     <p className={styles.byline}>
-      {idea.shows_contributor ? <span className={styles.person}><span aria-hidden="true">{initials(idea.contributor)}</span>{idea.contributor ?? "Unknown contributor"}</span> : <span className={styles.person}><span aria-hidden="true"><EyeOff size={13} /></span>Contributor hidden</span>}
+      {idea.shows_contributor ? <span className={styles.person}><span aria-hidden="true">{initials(idea.contributor)}</span><PersonLink userId={idea.submitter_user_id}>{idea.contributor ?? "Unknown contributor"}</PersonLink></span> : <span className={styles.person}><span aria-hidden="true"><EyeOff size={13} /></span>Contributor hidden</span>}
       {idea.submitted_at ? <span>Submitted {formatDate(idea.submitted_at)}</span> : null}
       {idea.category ? <span>{idea.category}{idea.subcategory ? ` · ${idea.subcategory}` : ""}</span> : null}
     </p>
@@ -134,7 +135,7 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
     <section className={styles.team} aria-labelledby="summary-team">
       <h2 id="summary-team">Team</h2>
       <ul>
-        {teamPeople(idea).map((person) => <li key={person.user_id ?? person.name}><PersonAvatar name={person.name} userId={person.user_id} photoVersion={person.photo_version} /><div><strong>{person.name}</strong><small>{person.role === "owner" ? "Owner" : "Team member"}</small></div></li>)}
+        {teamPeople(idea).map((person) => <li key={person.user_id ?? person.name}><PersonAvatar name={person.name} userId={person.user_id} photoVersion={person.photo_version} /><div><strong><PersonLink userId={person.user_id}>{person.name}</PersonLink></strong><small>{person.role === "owner" ? "Owner" : "Team member"}</small></div></li>)}
       </ul>
       <JoinPanel idea={idea} onChanged={load} />
       {idea.join_requests.length ? <JoinRequests ideaId={idea.id} requests={idea.join_requests} onChanged={load} /> : null}
@@ -179,7 +180,7 @@ export function caseRows(idea: IdeaSummaryRecord) {
 export function teamPeople(idea: IdeaSummaryRecord) {
   if (idea.people?.length) return idea.people;
   return [
-    { user_id: null, name: idea.contributor ?? "Unknown", role: "owner" as const, photo_version: null },
+    { user_id: idea.submitter_user_id ?? null, name: idea.contributor ?? "Unknown", role: "owner" as const, photo_version: null },
     ...idea.team.filter((name) => name !== idea.contributor).map((name) => ({ user_id: null, name, role: "member" as const, photo_version: null })),
   ];
 }
@@ -229,7 +230,7 @@ export function JoinRequests({ ideaId, requests, onChanged }: { ideaId: string; 
     <h3>{requests.length === 1 ? "1 person wants to join" : `${requests.length} people want to join`}</h3>
     {requests.map((request) => <article key={request.id}>
       <span aria-hidden="true">{initials(request.requester_name)}</span>
-      <div><strong>{request.requester_name}</strong><small>{request.requester_email}</small>{request.message ? <p>&ldquo;{request.message}&rdquo;</p> : null}</div>
+      <div><strong><PersonLink userId={request.requester_user_id}>{request.requester_name}</PersonLink></strong><small>{request.requester_email}</small>{request.message ? <p>&ldquo;{request.message}&rdquo;</p> : null}</div>
       <div className={styles.requestActions}>
         <button type="button" disabled={Boolean(busy)} onClick={() => void answer(request.id, "accept")}><Check size={16} aria-hidden="true" />Add to team</button>
         <button type="button" className={styles.secondary} disabled={Boolean(busy)} onClick={() => void answer(request.id, "decline")}><X size={16} aria-hidden="true" />Decline</button>

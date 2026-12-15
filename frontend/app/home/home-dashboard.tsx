@@ -3,6 +3,7 @@
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Building2, Clock3, FolderKanban, Lightbulb, Percent, ShieldCheck, Sparkles, Trophy, Users } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { TenantLink as Link } from "@/components/app/tenant-link";
+import { PersonLink } from "@/components/ui/person-link";
 import styles from "./home-dashboard.module.css";
 
 export type Dashboard = {
@@ -160,7 +161,7 @@ function DashboardPeople({ board, recent }: { board: Board | null; recent: Recen
     <figure className={styles.panel}>
       <figcaption><strong>Top contributors</strong><span><Link href="/leaderboard">Full leaderboard <ArrowRight size={13} aria-hidden="true" /></Link></span></figcaption>
       {people.length ? <ol className={styles.people}>{people.map((person, index) => <li key={person.key} data-me={person.is_me}>
-        <span aria-hidden="true">{index === 0 ? <Trophy size={13} /> : index + 1}</span><b>{person.name}{person.is_me ? <em>You</em> : null}</b>
+        <span aria-hidden="true">{index === 0 ? <Trophy size={13} /> : index + 1}</span><b><PersonLink userId={person.key}>{person.name}</PersonLink>{person.is_me ? <em>You</em> : null}</b>
         <small>{person.submitted} idea{person.submitted === 1 ? "" : "s"}{money && person.savings ? ` · ${lakhs(person.savings)}` : ""}</small>
       </li>)}</ol> : <p className={styles.empty}>Be the first to share an idea this year.</p>}
     </figure>

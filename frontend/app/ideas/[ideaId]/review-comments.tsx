@@ -2,11 +2,12 @@
 
 import { CornerDownRight, MessageSquareText, Send } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useState } from "react";
+import { PersonLink } from "@/components/ui/person-link";
 import { SectionCard, StatusPill } from "@/components/ui/workspace";
 import { apiRequest } from "@/lib/api";
 import styles from "./review-comments.module.css";
 
-type Comment = { id: string; parent_id: string | null; round_number: number; author_name: string; author_role: "approver" | "submitter" | "consulted" | "admin"; body: string; created_at: string; is_mine: boolean };
+type Comment = { id: string; parent_id: string | null; round_number: number; author_name: string; author_user_id?: string | null; author_role: "approver" | "submitter" | "consulted" | "admin"; body: string; created_at: string; is_mine: boolean };
 export type CommentThread = { comments: Comment[]; can_comment: boolean; consulted_on: string[]; unanswered_for_me: number };
 
 const roleLabel: Record<Comment["author_role"], string> = { approver: "Approver", submitter: "Submitter", consulted: "Consulted", admin: "Workspace Admin" };
@@ -80,7 +81,7 @@ export function ReviewComments({ ideaId, refreshKey, onThread }: { ideaId: strin
 
 function CommentBody({ comment }: { comment: Comment }) {
   return <article className={styles.comment} data-mine={comment.is_mine}>
-    <header><strong>{comment.author_name}</strong><StatusPill tone={comment.author_role === "approver" ? "info" : comment.author_role === "consulted" ? "warning" : "neutral"}>{roleLabel[comment.author_role]}</StatusPill><time dateTime={comment.created_at}>{stamp.format(new Date(comment.created_at))}</time>{comment.round_number > 1 ? <span className={styles.round}>Round {comment.round_number}</span> : null}</header>
+    <header><strong><PersonLink userId={comment.author_user_id}>{comment.author_name}</PersonLink></strong><StatusPill tone={comment.author_role === "approver" ? "info" : comment.author_role === "consulted" ? "warning" : "neutral"}>{roleLabel[comment.author_role]}</StatusPill><time dateTime={comment.created_at}>{stamp.format(new Date(comment.created_at))}</time>{comment.round_number > 1 ? <span className={styles.round}>Round {comment.round_number}</span> : null}</header>
     <p>{comment.body}</p>
   </article>;
 }

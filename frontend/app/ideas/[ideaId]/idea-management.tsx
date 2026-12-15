@@ -5,16 +5,17 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { TenantLink as Link } from "@/components/app/tenant-link";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DismissibleNotice } from "@/components/ui/dismissible-notice";
+import { PersonLink } from "@/components/ui/person-link";
 import { SectionCard, StatusPill } from "@/components/ui/workspace";
 import { apiRequest } from "@/lib/api";
 import styles from "./idea-detail.module.css";
 import { ReviewComments } from "./review-comments";
 
-type ApprovalStage = { id: string; round_number: number; stage_order: number; level?: number | null; stage_name: string; assignee_name: string | null; assignee_email: string | null; resolution_note?: string | null; sla_hours: number; status: string; decision_comment: string | null; due_at: string | null; actioned_at: string | null; is_actionable: boolean; origin?: string; is_reversible?: boolean };
+type ApprovalStage = { id: string; round_number: number; stage_order: number; level?: number | null; stage_name: string; assignee_name: string | null; assignee_email: string | null; assignee_user_id?: string | null; resolution_note?: string | null; sla_hours: number; status: string; decision_comment: string | null; due_at: string | null; actioned_at: string | null; is_actionable: boolean; origin?: string; is_reversible?: boolean };
 type Delegate = { membership_id: string; display_name: string; email: string; status: "active" | "pending" };
 const MIN_REASON = 10;
 export type ManagedIdea = {
-  id: string; status: string; submitter_name: string; approval_stages: ApprovalStage[]; charter_available: boolean;
+  id: string; status: string; submitter_name: string; submitter_user_id?: string | null; approval_stages: ApprovalStage[]; charter_available: boolean;
   charter: { status: string } | null; can_edit_charter: boolean; can_edit_idea: boolean; can_review_edit?: boolean; correction_reason: string | null; project_id: string | null;
 };
 
@@ -106,7 +107,7 @@ export function NextStepBanner({ management }: { management: IdeaManagement }) {
   const { idea, actionable } = management;
   if (!idea) return null;
   let tone: "action" | "warning" | "info" = "action";
-  let title = ""; let body = ""; let action: ReactNode = null;
+  let title = ""; let body: ReactNode = ""; let action: ReactNode = null;
   if (actionable && actionable.origin === "returned") {
     tone = "warning"; title = `Sent back to you for correction: ${actionable.stage_name}`;
     body = `${(actionable.resolution_note ?? "").replace(/^Returned by /, "").replace(" for correction: ", " asks: ")} Edit the idea if needed, then approve it again.`;
@@ -131,7 +132,7 @@ export function NextStepBanner({ management }: { management: IdeaManagement }) {
       action = <Link href={`/projects/${idea.project_id}/charter`}>{started ? "Continue charter" : "Start charter"}<ArrowRight size={16} aria-hidden="true" /></Link>;
     } else {
       tone = "info"; title = "Approved, waiting for the project charter";
-      body = `${idea.submitter_name} will complete the charter to start delivery.`;
+      body = <><PersonLink userId={idea.submitter_user_id}>{idea.submitter_name}</PersonLink> will complete the charter to start delivery.</>;
       action = <Link href={`/projects/${idea.project_id}/charter`}>View charter<ArrowRight size={16} aria-hidden="true" /></Link>;
     }
   } else if (idea.status === "charter_submitted" && idea.project_id) {
@@ -257,7 +258,7 @@ function StageTable({ stages, caption, onReverse }: { stages: ApprovalStage[]; c
       const note = reversedNote || delegatedNote || stage.decision_comment || arrivedByHandoff || (["skipped", "reassigned", "superseded", "cancelled"].includes(stage.status) ? stage.resolution_note : null);
       return <tr key={stage.id} data-status={stage.status}>
         <th scope="row" data-label="Step"><span className={styles.stepNo}>{stage.level ?? stage.stage_order}</span>{stage.stage_name}{parallel.has(stage.level ?? -1) ? <small>Runs in parallel with the other step {stage.level}</small> : null}</th>
-        <td data-label="Approver">{stage.assignee_name ? <>{stage.assignee_name}<small>{stage.assignee_email}</small></> : <span className={styles.muted}>Assigned when this step starts</span>}</td>
+        <td data-label="Approver">{stage.assignee_name ? <><PersonLink userId={stage.assignee_user_id}>{stage.assignee_name}</PersonLink><small>{stage.assignee_email}</small></> : <span className={styles.muted}>Assigned when this step starts</span>}</td>
         <td data-label="Decision"><StageStatusPill status={stage.status} />{stage.origin && stage.origin !== "route" ? <small>{originLabels[stage.origin] ?? ""}</small> : null}{stage.is_reversible && onReverse ? <button type="button" className={styles.reverseButton} onClick={() => onReverse(stage)}><Undo2 size={13} aria-hidden="true" />Reverse</button> : null}</td>
         <td data-label="Date">{stage.actioned_at ? formatDate(stage.actioned_at) : stage.due_at ? `Due ${formatDate(stage.due_at)}` : <span className={styles.muted}>{stage.sla_hours} h target</span>}</td>
         <td data-label="Comment">{note ? <span className={styles.comment}>{note}</span> : <span className={styles.muted}>None</span>}</td>

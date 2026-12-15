@@ -125,13 +125,9 @@ async def get_leaderboard(
 ) -> Leaderboard:
     year = financial_year or financial_year_of(datetime.now(UTC).date())
     start, end, label = _period(year, quarter)
-    site = aliased(ConfigurationItem)
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
-        policy = await session.scalar(
-            select(IdeaBankPolicy).where(IdeaBankPolicy.tenant_id == tenant_id)
-        )
-        shows_savings = is_workspace_admin(roles) or bool(policy and policy.show_financials)
+        shows_savings = await shows_savings_to(session, tenant_id, roles)
 
         first = await session.scalar(
             select(Idea.submitted_at)
@@ -143,80 +139,10 @@ async def get_leaderboard(
         first_year = financial_year_of(first.date()) if first else current_year
         years = list(range(current_year, min(first_year, year) - 1, -1))
 
-        site_of_idea = effective_site_id()
-        statement = (
-            select(
-                Idea, User.display_name, User.email, site.id, site.name, Project.id, Project.status
-            )
-            .join(User, User.id == Idea.submitter_user_id)
-            .outerjoin(site, site.id == site_of_idea)
-            .outerjoin(Project, Project.idea_id == Idea.id)
-            .where(
-                Idea.tenant_id == tenant_id,
-                Idea.status.in_(COUNTED_STATUSES),
-                Idea.submitted_at >= start,
-                Idea.submitted_at < end,
-            )
-        )
-        if idea_type != "all":
-            statement = statement.where(Idea.idea_type == idea_type)
-        rows = (await session.execute(statement)).all()
-
-        project_ids = [row[5] for row in rows if row[5] is not None]
-        months: dict[uuid.UUID, list[ProjectBenefitMonth]] = {}
-        if project_ids:
-            for month in (
-                await session.scalars(
-                    select(ProjectBenefitMonth).where(
-                        ProjectBenefitMonth.tenant_id == tenant_id,
-                        ProjectBenefitMonth.project_id.in_(project_ids),
-                    )
-                )
-            ).all():
-                months.setdefault(month.project_id, []).append(month)
-
-        people: dict[str, _Tally] = {}
-        sites: dict[str, _Tally] = {}
-        totals = {"submitted": 0, "approved": 0, "implemented": 0, "savings": Decimal(0)}
-        for idea, name, email, site_id, site_name, project_id, project_status in rows:
-            approved = idea.status in APPROVED_STATUSES
-            # A submitter's own estimate only counts once approvers have accepted it;
-            # until then the idea counts as submitted but adds no value.
-            estimated = annual_target_lakhs(idea) if approved else Decimal(0)
-            _, validated, _ = (
-                benefit_totals(months.get(project_id, [])) if project_id else (0, 0, 0)
-            )
-            validated = Decimal(validated)
-            savings = validated if validated > 0 else estimated
-            implemented = project_status == ProjectStatus.SUCCESS.value
-            for bucket, key, label_name, detail in (
-                (people, str(idea.submitter_user_id), name, email),
-                (
-                    sites,
-                    str(site_id) if site_id else "unassigned",
-                    site_name or "Site not recorded",
-                    None,
-                ),
-            ):
-                tally = bucket.setdefault(key, _Tally(name=label_name, detail=detail))
-                tally.submitted += 1
-                tally.approved += int(approved)
-                tally.implemented += int(implemented)
-                tally.validated += validated
-                tally.estimated += estimated
-                tally.savings += savings
-            totals["submitted"] += 1
-            totals["approved"] += int(approved)
-            totals["implemented"] += int(implemented)
-            totals["savings"] += savings
+        people, sites, totals = await _tallies(session, tenant_id, start, end, idea_type)
 
         def ranked(bucket: dict[str, _Tally], *, mark_me: bool) -> list[LeaderboardRow]:
-            def order(item: tuple[str, _Tally]):
-                tally = item[1]
-                if shows_savings:
-                    return (-tally.savings, -tally.implemented, -tally.approved, tally.name)
-                return (-tally.implemented, -tally.approved, -tally.submitted, tally.name)
-
+            order = _order(shows_savings)
             result = []
             for position, (key, tally) in enumerate(
                 sorted(bucket.items(), key=order)[:TOP], start=1
@@ -259,3 +185,125 @@ async def get_leaderboard(
                 else None,
             },
         )
+
+
+async def _tallies(
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    start: datetime,
+    end: datetime,
+    idea_type: IdeaType,
+) -> tuple[dict[str, _Tally], dict[str, _Tally], dict[str, Decimal | int]]:
+    """Per person (by user id) and per site: submitted, approved, implemented and savings."""
+    site = aliased(ConfigurationItem)
+    site_of_idea = effective_site_id()
+    statement = (
+        select(Idea, User.display_name, User.email, site.id, site.name, Project.id, Project.status)
+        .join(User, User.id == Idea.submitter_user_id)
+        .outerjoin(site, site.id == site_of_idea)
+        .outerjoin(Project, Project.idea_id == Idea.id)
+        .where(
+            Idea.tenant_id == tenant_id,
+            Idea.status.in_(COUNTED_STATUSES),
+            Idea.submitted_at >= start,
+            Idea.submitted_at < end,
+        )
+    )
+    if idea_type != "all":
+        statement = statement.where(Idea.idea_type == idea_type)
+    rows = (await session.execute(statement)).all()
+
+    project_ids = [row[5] for row in rows if row[5] is not None]
+    months: dict[uuid.UUID, list[ProjectBenefitMonth]] = {}
+    if project_ids:
+        for month in (
+            await session.scalars(
+                select(ProjectBenefitMonth).where(
+                    ProjectBenefitMonth.tenant_id == tenant_id,
+                    ProjectBenefitMonth.project_id.in_(project_ids),
+                )
+            )
+        ).all():
+            months.setdefault(month.project_id, []).append(month)
+
+    people: dict[str, _Tally] = {}
+    sites: dict[str, _Tally] = {}
+    totals = {"submitted": 0, "approved": 0, "implemented": 0, "savings": Decimal(0)}
+    for idea, name, email, site_id, site_name, project_id, project_status in rows:
+        approved = idea.status in APPROVED_STATUSES
+        # A submitter's own estimate only counts once approvers have accepted it;
+        # until then the idea counts as submitted but adds no value.
+        estimated = annual_target_lakhs(idea) if approved else Decimal(0)
+        _, validated, _ = benefit_totals(months.get(project_id, [])) if project_id else (0, 0, 0)
+        validated = Decimal(validated)
+        savings = validated if validated > 0 else estimated
+        implemented = project_status == ProjectStatus.SUCCESS.value
+        for bucket, key, label_name, detail in (
+            (people, str(idea.submitter_user_id), name, email),
+            (
+                sites,
+                str(site_id) if site_id else "unassigned",
+                site_name or "Site not recorded",
+                None,
+            ),
+        ):
+            tally = bucket.setdefault(key, _Tally(name=label_name, detail=detail))
+            tally.submitted += 1
+            tally.approved += int(approved)
+            tally.implemented += int(implemented)
+            tally.validated += validated
+            tally.estimated += estimated
+            tally.savings += savings
+        totals["submitted"] += 1
+        totals["approved"] += int(approved)
+        totals["implemented"] += int(implemented)
+        totals["savings"] += savings
+    return people, sites, totals
+
+
+def _order(shows_savings: bool):
+    def order(item: tuple[str, _Tally]):
+        tally = item[1]
+        if shows_savings:
+            return (-tally.savings, -tally.implemented, -tally.approved, tally.name)
+        return (-tally.implemented, -tally.approved, -tally.submitted, tally.name)
+
+    return order
+
+
+async def shows_savings_to(session: AsyncSession, tenant_id: uuid.UUID, roles: list[str]) -> bool:
+    """The Idea Bank's "Show financial estimates" policy, which Workspace Admins bypass."""
+    policy = await session.scalar(
+        select(IdeaBankPolicy).where(IdeaBankPolicy.tenant_id == tenant_id)
+    )
+    return is_workspace_admin(roles) or bool(policy and policy.show_financials)
+
+
+@dataclass
+class Standing:
+    """One person's place on this financial year's leaderboard, as the viewer would see it."""
+
+    financial_year: int
+    rank: int | None  # None: no idea counted this year
+    people_ranked: int
+    tally: _Tally | None
+    ranked_by: Literal["savings", "delivery"]
+
+
+async def standing_of(
+    session: AsyncSession, tenant_id: uuid.UUID, person_id: uuid.UUID, viewer_roles: list[str]
+) -> Standing:
+    """Call inside the caller's transaction, with the tenant applied."""
+    year = financial_year_of(datetime.now(UTC).date())
+    start, end, _ = _period(year, "all")
+    people, _, _ = await _tallies(session, tenant_id, start, end, "all")
+    shows = await shows_savings_to(session, tenant_id, viewer_roles)
+    ordered = [key for key, _ in sorted(people.items(), key=_order(shows))]
+    key = str(person_id)
+    return Standing(
+        financial_year=year,
+        rank=ordered.index(key) + 1 if key in people else None,
+        people_ranked=len(ordered),
+        tally=people.get(key),
+        ranked_by="savings" if shows else "delivery",
+    )

@@ -3,6 +3,7 @@
 import { Building2, Info, RefreshCw, Trophy, UserRound } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { PersonLink } from "@/components/ui/person-link";
 import { SelectField } from "@/components/ui/select-field";
 import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
@@ -115,7 +116,7 @@ export function LeaderboardWorkspace() {
           </dl>
 
           <div className={styles.boards} data-busy={busy}>
-            <Ranking title="People" icon={<UserRound size={17} />} rows={board.employees} money={money} empty="No ideas were submitted in this period." />
+            <Ranking title="People" icon={<UserRound size={17} />} rows={board.employees} money={money} people empty="No ideas were submitted in this period." />
             <Ranking title="Sites" icon={<Building2 size={17} />} rows={board.sites} money={money} empty="No site activity in this period." />
           </div>
 
@@ -145,7 +146,7 @@ function Segmented({ label, options, value, onChange }: { label: string; options
   );
 }
 
-function Ranking({ title, icon, rows, money, empty }: { title: string; icon: React.ReactNode; rows: Row[]; money: boolean; empty: string }) {
+function Ranking({ title, icon, rows, money, people = false, empty }: { title: string; icon: React.ReactNode; rows: Row[]; money: boolean; people?: boolean; empty: string }) {
   const top = rows.reduce((best, row) => Math.max(best, money ? Number(row.savings ?? 0) : row.implemented * 1000 + row.approved), 0) || 1;
   return (
     <section className={styles.board} aria-label={`${title} leaderboard`}>
@@ -158,7 +159,7 @@ function Ranking({ title, icon, rows, money, empty }: { title: string; icon: Rea
               <li key={row.key} data-me={row.is_me} data-podium={row.rank <= 3 ? row.rank : undefined}>
                 <span className={styles.rank} aria-label={`Rank ${row.rank}`}>{row.rank <= 3 ? <Trophy size={14} aria-hidden="true" /> : null}{row.rank}</span>
                 <div className={styles.who}>
-                  <strong>{row.name}{row.is_me ? <em>You</em> : null}</strong>
+                  <strong>{people ? <PersonLink userId={row.key}>{row.name}</PersonLink> : row.name}{row.is_me ? <em>You</em> : null}</strong>
                   <small>{row.submitted} submitted · {row.approved} approved · {row.implemented} implemented</small>
                   <span className={styles.bar} aria-hidden="true"><i style={{ width: `${Math.max(3, (score / top) * 100)}%` }} /></span>
                 </div>
