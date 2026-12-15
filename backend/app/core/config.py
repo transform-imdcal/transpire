@@ -110,6 +110,17 @@ class Settings(BaseSettings):
         validation_alias="CHECK_IN_REMINDER_COOLDOWN_HOURS",
     )
     sign_in_rate_limit: int = Field(default=10, validation_alias="SIGN_IN_RATE_LIMIT")
+    # Failed sign-ins from one address across all accounts, so one source cannot try a
+    # common password against every account. Only failures count, so many people behind
+    # one office address can still sign in.
+    sign_in_failures_per_ip_limit: int = Field(
+        default=50, ge=1, validation_alias="SIGN_IN_FAILURES_PER_IP_LIMIT"
+    )
+    # Reset requests for one account from any address; the per-address limit alone can be
+    # sidestepped by changing address.
+    password_reset_account_rate_limit: int = Field(
+        default=5, ge=1, validation_alias="PASSWORD_RESET_ACCOUNT_RATE_LIMIT"
+    )
     password_reset_rate_limit: int = Field(
         default=5,
         validation_alias="PASSWORD_RESET_RATE_LIMIT",

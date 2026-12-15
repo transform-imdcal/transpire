@@ -14,14 +14,14 @@ dependencies = [
   "jinja2>=3.1,<4",
   "aiosmtplib>=5,<6",
   "pwdlib[argon2]>=0.3,<1",
-  "cryptography>=45,<47",
-  "certifi>=2025.8.3",
+  "cryptography>=48.0.1,<51",
+  "certifi>=2026.10.18",
   "httpx>=0.28,<1",
   "openpyxl>=3.1.5",
-  "asyncssh>=2.23.1",
+  "asyncssh>=2.24.0",
   "boto3>=1.35,<2",
   "pypdfium2>=4.30,<5",
-  "pillow>=11,<13",
+  "pillow>=13,<14",
 ]
 
 [tool.setuptools.package-data]

@@ -25,7 +25,6 @@ from app.domains.projects.controllers import (
     record_benefit_month,
     remove_milestone,
     review_benefit_month,
-    save_milestone_plan,
     submit_benefit_month,
     update_milestone,
     update_task,
@@ -37,7 +36,6 @@ from app.domains.projects.schemas import (
     MilestoneCreateCommand,
     MilestoneMoveCommand,
     MilestonePatchCommand,
-    ProjectMilestonePlanCommand,
     ProjectPortfolioEntry,
     ProjectTeamCandidate,
     ProjectWorkspaceRecord,
@@ -97,31 +95,6 @@ async def get_project(
         )
     except ProjectNotFoundError as error:
         raise HTTPException(status_code=404, detail="Project not found.") from error
-
-
-@router.put("/{project_id}/milestones", response_model=ProjectWorkspaceRecord)
-async def put_milestone_plan(
-    project_id: uuid.UUID,
-    command: ProjectMilestonePlanCommand,
-    identity: ContributorIdentity,
-    tenant: TenantDependency,
-    session: SessionDependency,
-) -> ProjectWorkspaceRecord:
-    try:
-        return await save_milestone_plan(
-            tenant.tenant_id,
-            identity.user.id,
-            identity.roles,
-            project_id,
-            command,
-            session,
-        )
-    except ProjectNotFoundError as error:
-        raise HTTPException(status_code=404, detail="Project not found.") from error
-    except ProjectAccessError as error:
-        raise HTTPException(
-            status_code=403, detail="You cannot manage this milestone plan."
-        ) from error
 
 
 async def _plan_change(action: Awaitable[ProjectWorkspaceRecord]) -> ProjectWorkspaceRecord:

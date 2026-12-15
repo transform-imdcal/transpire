@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -26,10 +27,20 @@ class ConfigurationItem(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, B
             "tenant_id", "kind", "code", name="uq_configuration_items_tenant_kind_code"
         ),
         Index("ix_configuration_items_tenant_kind_active", "tenant_id", "kind", "is_active"),
+        Index(
+            "uq_configuration_items_tenant_kind_short_code",
+            "tenant_id",
+            "kind",
+            "short_code",
+            unique=True,
+            postgresql_where=text("short_code IS NOT NULL"),
+        ),
     )
 
     kind: Mapped[str] = mapped_column(String(40), nullable=False)
     code: Mapped[str] = mapped_column(String(80), nullable=False)
+    # Sites only: the short code in idea references, e.g. AHD in IDEA-FY2627-AHD-0001.
+    short_code: Mapped[str | None] = mapped_column(String(6), nullable=True)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("configuration_items.id", ondelete="RESTRICT"), nullable=True

@@ -97,3 +97,26 @@ def test_rejects_unreadable_or_incomplete_files() -> None:
         parse_report(b"x", "report.pdf")
     with pytest.raises(ReportFormatError, match="readable Excel"):
         parse_report(b"not a zip", "report.xlsx")
+
+
+def test_file_name_pattern_matching() -> None:
+    from app.domains.directory.parser import name_matches
+
+    assert name_matches("anything.xlsx", "")
+    assert name_matches("Dishman_HR_2026-12.xlsx", "dishman_hr_*")
+    assert name_matches("HR_Master.xlsx", "HR_Master")  # no extension in the pattern
+    assert name_matches("/outbound/HR_Master.csv", "hr_master.csv")
+    assert not name_matches("CGAM_staff.xlsx", "Dishman_HR_*")
+    assert not name_matches("HR_Master_old.xlsx", "HR_Master")
+
+
+def test_file_name_pattern_validation() -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    from app.domains.directory.schemas import SourceCommand
+
+    assert SourceCommand(name="DU", file_name_pattern="  DU_*  ").file_name_pattern == "DU_*"
+    for bad in ("../x", "folder/x*", "*", "*.*", "[ab]*"):
+        with pytest.raises(ValidationError):
+            SourceCommand(name="DU", file_name_pattern=bad)

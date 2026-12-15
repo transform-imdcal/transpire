@@ -9,6 +9,7 @@ IDs are read as text so leading zeros survive, numeric cells such as ``350395.0`
 """
 
 import csv
+import fnmatch
 import hashlib
 import io
 import json
@@ -147,6 +148,20 @@ def clean_id(value: object) -> str | None:
     if re.fullmatch(r"\d+\.0+", text):
         text = text.split(".", 1)[0]
     return text.upper() or None
+
+
+def name_matches(file_name: str, pattern: str | None) -> bool:
+    """Whether a file name fits a source's file-name pattern (``*`` and ``?``, any case).
+
+    An empty pattern accepts every name. A pattern without an extension also matches the name
+    without its extension, so ``HR_Master`` accepts ``HR_Master.xlsx``.
+    """
+    pattern = (pattern or "").strip().casefold()
+    if not pattern:
+        return True
+    name = file_name.rsplit("/", 1)[-1].casefold()
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    return fnmatch.fnmatchcase(name, pattern) or fnmatch.fnmatchcase(stem, pattern)
 
 
 def header_fingerprint(headers: list[str]) -> str:

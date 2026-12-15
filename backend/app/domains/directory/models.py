@@ -148,6 +148,9 @@ class DirectorySource(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Bas
     allowed_email_domains: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     max_drop_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     retention_days: Mapped[int] = mapped_column(Integer, nullable=False, default=90)
+    # Only files whose name fits this pattern (``*`` and ``?``) belong to the source. Empty
+    # accepts any name. Keeps one source from picking up another's file in a shared folder.
+    file_name_pattern: Mapped[str] = mapped_column(String(120), nullable=False, default="")
 
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     host: Mapped[str] = mapped_column(String(255), nullable=False, default="")

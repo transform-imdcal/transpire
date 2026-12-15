@@ -175,12 +175,12 @@ async def test_capex_endorsements_and_leaderboard() -> None:
             "endorsement_requests"
         ] == []
 
-        # Leaderboard: owner ranks by the idea's estimate (no validated benefit yet).
+        # Leaderboard: a submitted idea counts, but its unapproved estimate adds no value.
         board = (await owner.get(f"{prefix}/ideas/leaderboard")).json()
         assert board["shows_savings"] is True and board["ranked_by"] == "savings"
         top = board["employees"][0]
         assert top["name"] == "Olivia Owner" and top["is_me"] is True
-        assert top["submitted"] == 1 and Decimal(top["savings"]) == Decimal("2.50")
+        assert top["submitted"] == 1 and Decimal(top["savings"]) == Decimal("0.00")
         assert board["sites"][0]["name"] == "Site not recorded"
         kaizen_only = (
             await owner.get(f"{prefix}/ideas/leaderboard", params={"idea_type": "kaizen"})

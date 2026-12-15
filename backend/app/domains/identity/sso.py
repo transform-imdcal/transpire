@@ -977,9 +977,8 @@ async def issue_recovery(
                     "tenant_name": tenant.name,
                     "incident_reference": command.incident_reference,
                     "expires_in": f"{settings.sso_recovery_minutes} minutes",
-                    "action_url": tenant_frontend_url(
-                        settings, tenant.slug, f"/admin/sso-recovery?token={raw_token}"
-                    ),
+                    # The link carries the recovery token, so it goes only in the
+                    # encrypted data below, never in plain template data.
                     "action_label": "Open restricted recovery",
                 },
             ),

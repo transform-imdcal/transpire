@@ -233,7 +233,7 @@ BY_KEY = {item.key: item for item in CATALOG}
 # Words an administrator can use in a subject or intro; others are left as typed.
 PLACEHOLDERS = {
     "first_name": "Recipient's first name",
-    "idea_reference": "Idea reference, e.g. IDEA-2026-0042",
+    "idea_reference": "Idea reference, e.g. IDEA-FY2627-AHD-0042",
     "idea_title": "Idea title",
     "submitter_name": "Who submitted the idea",
     "stage_name": "Approval step",

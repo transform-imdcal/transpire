@@ -122,6 +122,7 @@ async def create_source(
             allowed_email_domains=command.allowed_email_domains,
             max_drop_percent=command.max_drop_percent,
             retention_days=command.retention_days,
+            file_name_pattern=command.file_name_pattern,
         )
         session.add(source)
         await session.flush()
@@ -157,8 +158,10 @@ async def update_source(
             "allowed_email_domains": list(source.allowed_email_domains or []),
             "max_drop_percent": source.max_drop_percent,
             "retention_days": source.retention_days,
+            "file_name_pattern": source.file_name_pattern,
         }
         source.name = command.name
+        source.file_name_pattern = command.file_name_pattern
         source.allowed_email_domains = command.allowed_email_domains
         source.max_drop_percent = command.max_drop_percent
         source.retention_days = command.retention_days

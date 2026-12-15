@@ -1,4 +1,5 @@
 import os
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -209,6 +210,51 @@ async def test_sftp_fetch_pins_host_key_and_reminders_escalate(tmp_path: Path) -
             assert fetched["run"]["status"] == "applied" and fetched["run"]["summary"]["new"] == 3
             again = (await owner.post(f"{sftp}/fetch", headers=owner_h)).json()
             assert again["run"]["status"] == "duplicate"
+
+            # With a file-name pattern, another source's newer file is ignored and the newest
+            # matching report wins; matching reports it passed over are named in the run.
+            async with session_factory() as db, db.begin():
+                await apply_tenant_to_transaction(db, tenant_id)
+                from app.domains.directory.models import DirectorySource as _Source
+
+                await db.execute(
+                    update(_Source)
+                    .where(_Source.tenant_id == tenant_id)
+                    .values(file_name_pattern="hrms_report*")
+                )
+            base = time.time()
+            for name, offset, tail in (
+                ("hrms_report_b.csv", 10, b"\n"),
+                ("hrms_report_c.csv", 20, b"\n\n"),
+                ("CGAM_staff.csv", 30, b""),
+            ):
+                path = outbound / name
+                path.write_bytes(_report(suffix) + tail)
+                os.utime(path, (base + offset, base + offset))
+            picked = (await owner.post(f"{sftp}/fetch", headers=owner_h)).json()
+            assert picked["ok"] is True, picked
+            assert picked["run"]["file_name"] == "hrms_report_c.csv"
+            assert picked["run"]["status"] == "applied"
+            assert picked["run"]["report"]["skipped_files"] == ["hrms_report_b.csv"]
+            assert "skipped" in picked["message"]
+            async with session_factory() as db, db.begin():
+                await apply_tenant_to_transaction(db, tenant_id)
+                await db.execute(
+                    update(_Source)
+                    .where(_Source.tenant_id == tenant_id)
+                    .values(file_name_pattern="payroll_*")
+                )
+            unmatched = (await owner.post(f"{sftp}/fetch", headers=owner_h)).json()
+            assert unmatched["ok"] is False and "payroll_*" in unmatched["message"]
+            async with session_factory() as db, db.begin():
+                await apply_tenant_to_transaction(db, tenant_id)
+                await db.execute(
+                    update(_Source)
+                    .where(_Source.tenant_id == tenant_id)
+                    .values(file_name_pattern="")
+                )
+            for name in ("hrms_report_b.csv", "hrms_report_c.csv", "CGAM_staff.csv"):
+                (outbound / name).unlink()
             # Imported employees wait for verification; nobody is invited by the sync.
             assert fetched["run"]["summary"]["awaiting_verification"] == 3
             verified = await owner.post(
@@ -329,6 +375,8 @@ async def test_sftp_fetch_pins_host_key_and_reminders_escalate(tmp_path: Path) -
             (outbound / "hrms_report.csv").write_bytes(
                 _report(suffix).replace(b"Bavla", b"Bavla HQ")
             )
+            # Newer than the pattern test's files, which carried future timestamps.
+            os.utime(outbound / "hrms_report.csv", (base + 60, base + 60))
             relinked = (await owner.post(f"{sftp}/fetch", headers=owner_h)).json()
             assert relinked["run"]["status"] == "applied", relinked
 

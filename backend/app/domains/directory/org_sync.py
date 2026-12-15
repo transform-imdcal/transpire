@@ -22,6 +22,7 @@ from app.domains.configuration.models import ConfigurationItem, DepartmentSite
 from app.domains.configuration.org import OrgCatalog, load_org_catalog, match_org
 from app.domains.directory.models import DirectoryEmployee
 from app.domains.ideas.models import Idea, ProjectCharter
+from app.domains.ideas.reference import default_short_code
 from app.domains.identity.models import Membership, User
 
 
@@ -80,6 +81,7 @@ async def ensure_org_from_directory(session: AsyncSession, tenant_id: uuid.UUID)
         )
     ).all()
     codes: dict[str, set[str]] = {"site": set(), "department": set()}
+    short_codes = {item.short_code for item in items if item.kind == "site" and item.short_code}
     sites: dict[str, ConfigurationItem] = {}
     departments: dict[str, list[ConfigurationItem]] = {}
     for item in items:
@@ -118,6 +120,7 @@ async def ensure_org_from_directory(session: AsyncSession, tenant_id: uuid.UUID)
                     tenant_id=tenant_id,
                     kind="site",
                     code=_code(location, codes["site"]),
+                    short_code=default_short_code(location, short_codes),
                     name=location[:160],
                     is_active=True,
                     applies_to_all_sites=False,

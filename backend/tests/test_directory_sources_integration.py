@@ -1,6 +1,7 @@
 """HR directory sources: a parent file and a thin subsidiary file side by side."""
 
 import os
+import time
 import uuid
 
 import httpx
@@ -11,6 +12,7 @@ from app.core.config import get_settings
 from app.core.database import session_factory
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.directory.controllers import account_link_conflict
+from app.domains.directory.sync import inbox_folder, process_inbox
 from app.domains.identity.models import Membership
 from app.main import app
 from tests.test_approval_builder_integration import _join
@@ -213,6 +215,49 @@ async def test_parent_and_subsidiary_sources_stay_apart() -> None:
         }
         assert people["100002"]["organisation"] == primary["name"]
         assert people["DU3000"]["email"] is None
+
+        # A file-name pattern: an upload is only warned, an inbox drop is rejected.
+        patterned = await owner.put(
+            f"{directory}/sources/{subsidiary['id']}",
+            json={
+                "name": "DU subsidiary",
+                "allowed_email_domains": ["du.example.com", "example.com"],
+                "file_name_pattern": "du-*",
+            },
+            headers=h,
+        )
+        assert patterned.json()["file_name_pattern"] == "du-*", patterned.text
+        warned = await owner.post(
+            f"{directory}/upload",
+            params={"file_name": "parent-9.csv", "mode": "preview", "source_id": subsidiary["id"]},
+            content=clash,
+            headers=h,
+        )
+        assert "does not match" in warned.json()["report"]["name_warning"], warned.text
+        fitting = await owner.post(
+            f"{directory}/upload",
+            params={"file_name": "DU-9.csv", "mode": "preview", "source_id": subsidiary["id"]},
+            content=clash,
+            headers=h,
+        )
+        assert "name_warning" not in fitting.json()["report"]
+        folder = inbox_folder(settings, slug, subsidiary["slug"])
+        folder.mkdir(parents=True, exist_ok=True)
+        stray = folder / "parent-9.csv"
+        stray.write_bytes(clash)
+        os.utime(stray, (time.time() - 3600, time.time() - 3600))
+        async with session_factory() as session:
+            runs = await process_inbox(
+                tenant_id=tenant_id,
+                tenant_slug=slug,
+                actor=None,
+                settings=settings,
+                session=session,
+                source_id=uuid.UUID(subsidiary["id"]),
+            )
+        assert [run.status for run in runs] == ["rejected"]
+        assert runs[0].report["name_mismatch"] is True
+        assert not stray.exists() and any((folder / "rejected").glob("*-parent-9.csv"))
 
         # Departments: the parent's come from its HR file, never custom.
         choices = (await owner.get(f"{directory}/sources/{primary['id']}/departments")).json()

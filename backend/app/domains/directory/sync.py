@@ -51,6 +51,7 @@ from app.domains.directory.parser import (
     ColumnsChangedError,
     EmployeeRow,
     ReportFormatError,
+    name_matches,
     parse_report,
 )
 from app.domains.directory.schemas import DirectoryRunSummary
@@ -395,11 +396,17 @@ async def run_directory_sync(
     force: bool = False,
     file_mtime: float | None = None,
     source_id: uuid.UUID | None = None,
+    skipped_files: list[str] | None = None,
 ) -> DirectoryRunSummary:
     """Apply (or preview) one HR file for one directory source.
 
     ``source`` is how the file arrived (upload, inbox, sftp); ``source_id`` is the directory
-    source it belongs to, the workspace's primary source when omitted.
+    source it belongs to, the workspace's primary source when omitted. ``skipped_files`` names
+    newer reports that were passed over for this one (SFTP takes only the newest); the run's
+    report lists them.
+
+    A file whose name does not fit the source's pattern is rejected when it arrives by inbox
+    or SFTP. An upload is the administrator's own choice, so it only carries a warning.
     """
     now = datetime.now(UTC)
     sha = hashlib.sha256(content).hexdigest()
@@ -409,10 +416,20 @@ async def run_directory_sync(
             text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"directory:{tenant_id}"}
         )
         feed = await get_source(session, tenant_id, source_id, lock=True)
+        pattern = (feed.file_name_pattern or "").strip()
+        name_fits = name_matches(file_name, pattern)
+        name_warning = (
+            f"{file_name} does not match the file name pattern of {feed.name} ({pattern}). "
+            "Check that this is the right source."
+        )
 
         def record(
             status: str, summary: dict[str, object], report: dict[str, object]
         ) -> DirectoryRun:
+            if skipped_files:
+                report = {**report, "skipped_files": skipped_files[:REPORT_LIST_LIMIT]}
+            if not name_fits and source == "upload":
+                report = {**report, "name_warning": name_warning}
             run = DirectoryRun(
                 tenant_id=tenant_id,
                 source_id=feed.id,
@@ -427,6 +444,19 @@ async def run_directory_sync(
             )
             session.add(run)
             return run
+
+        if not name_fits and source != "upload":
+            run = record(
+                "rejected",
+                {},
+                {
+                    "message": f"{file_name} does not match the file name pattern of "
+                    f"{feed.name} ({pattern}), so it was not applied.",
+                    "name_mismatch": True,
+                },
+            )
+            await session.flush()
+            return _summary(run)
 
         last_applied = await session.scalar(
             select(DirectoryRun)
