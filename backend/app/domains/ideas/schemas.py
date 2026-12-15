@@ -28,6 +28,7 @@ class IdeaUpsertCommand(BaseModel):
     title: str = Field(default="", max_length=120)
     problem_statement: str = Field(default="", max_length=600)
     business_case: str = Field(default="", max_length=600)
+    measure_name: str = Field(default="", max_length=160)
     current_state: str = Field(default="", max_length=500)
     baseline_uom: str = Field(default="", max_length=40)
     target_state: str = Field(default="", max_length=500)
@@ -88,6 +89,7 @@ class IdeaBankEntry(BaseModel):
     subcategory: str | None = None
     process_area: str | None = None
     impacts: list[str] | None = None
+    measure_name: str | None = None
     current_state: str | None = None
     baseline_uom: str | None = None
     target_state: str | None = None
@@ -385,6 +387,7 @@ class CharterIdeaContext(BaseModel):
     category: str | None
     subcategory: str | None
     impacts: list[str]
+    measure_name: str = ""
     current_state: str
     baseline_uom: str
     target_state: str
@@ -428,6 +431,7 @@ class IdeaDetailRecord(BaseModel):
     process_area: str | None
     problem_statement: str
     business_case: str
+    measure_name: str = ""
     current_state: str
     baseline_uom: str
     target_state: str

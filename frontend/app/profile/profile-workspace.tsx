@@ -18,7 +18,7 @@ type Settings = { email_idea_updates: boolean; email_approval_updates: boolean; 
 type EmailChoice = { key: string; group: string; label: string; description: string; can_turn_off: boolean; receiving: boolean };
 const emailGroups: Record<string, string> = { approvals: "Approvals", ideas: "Ideas", projects: "Projects" };
 type Profile = { display_name: string; email: string; tenant_name: string; roles: string[]; settings: Settings; contributions: Array<{ date: string; count: number }>; total_ideas: number; submitted_ideas: number; has_photo: boolean; avatar_updated_at: string | null;
-  site_id: string | null; department_id: string | null; org_source: string;
+  site_id: string | null; department_id: string | null; org_source: string; hr_managed?: boolean; name_from_hr?: boolean;
   sites: OrgOption[]; departments: OrgOption[] };
 type OrgOption = { id: string; name: string; site_ids: string[]; applies_to_all_sites: boolean };
 /** What the person can change; it saves itself a moment after each change. */
@@ -126,7 +126,9 @@ export function ProfileWorkspace() {
           <div className={styles.identity}>
             <div className={styles.profileHeader}><ProfileAvatar name={draft.name || profile.display_name} size="large" hasPhoto={profile.has_photo} /><div><strong>{draft.name || profile.display_name}</strong><div className={styles.photoActions}><label><Camera size={16} />{profile.has_photo ? "Replace photo" : "Add photo"}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void uploadPhoto(event.target.files?.[0]); event.target.value = ""; }} /></label>{profile.has_photo ? <button type="button" onClick={() => void removePhoto()} disabled={Boolean(busy)}><Trash2 size={16} />Remove</button> : null}</div><small>JPEG, PNG, or WebP. Maximum 2 MB.</small></div></div>
             <div className={styles.fields}>
-              <label className={styles.field}><span>Display name</span><input value={draft.name} minLength={2} maxLength={200} required onChange={(event) => change({ name: event.target.value })} />{draft.name.trim().length < 2 ? <small className={styles.fieldError}>Enter at least 2 characters.</small> : null}</label>
+              {profile.name_from_hr
+                ? <div className={styles.readOnly}><span>Name</span><strong>{profile.display_name}</strong><small>From the HR directory.</small></div>
+                : <label className={styles.field}><span>Display name</span><input value={draft.name} minLength={2} maxLength={200} required onChange={(event) => change({ name: event.target.value })} />{draft.name.trim().length < 2 ? <small className={styles.fieldError}>Enter at least 2 characters.</small> : null}</label>}
               <div className={styles.readOnly}><span>Email address</span><strong>{profile.email}</strong><small>Managed by your authenticated account.</small></div>
             </div>
             <WorkLocation profile={profile} draft={draft} onChange={change} />
@@ -174,13 +176,20 @@ function Preference({ label, description, value, onChange }: { label: string; de
 }
 
 
-/** Site and department: set from the HR file, changeable here until the next HR file says otherwise. */
+/** Site and department: from the HR directory (read-only) when linked, otherwise chosen here. */
 function WorkLocation({ profile, draft, onChange }: { profile: Profile; draft: Draft; onChange: (patch: Partial<Draft>) => void }) {
+  if (profile.hr_managed) {
+    const name = (items: OrgOption[], id: string | null) => items.find((item) => item.id === id)?.name ?? "Not set";
+    return <div className={styles.fields}>
+      <div className={styles.readOnly}><span>Site</span><strong>{name(profile.sites, profile.site_id)}</strong><small>From the HR directory.</small></div>
+      <div className={styles.readOnly}><span>Department</span><strong>{name(profile.departments, profile.department_id)}</strong><small>From the HR directory.</small></div>
+    </div>;
+  }
   if (!profile.sites.length && !profile.departments.length) return null;
   const departments = profile.departments.filter((item) => !draft.site_id || item.applies_to_all_sites || !item.site_ids.length || item.site_ids.includes(draft.site_id));
   return <div className={styles.fields}>
     {profile.sites.length ? <SelectField id="profile-site" name="site_id" label="Site" value={draft.site_id ?? ""} options={[{ value: "", label: "Not set" }, ...profile.sites.map((item) => ({ value: item.id, label: item.name }))]} onChange={(value) => onChange({ site_id: value || null, department_id: departments.some((item) => item.id === draft.department_id && (!value || item.applies_to_all_sites || !item.site_ids.length || item.site_ids.includes(value))) ? draft.department_id : null })} /> : null}
     {profile.departments.length ? <SelectField id="profile-department" name="department_id" label="Department" value={draft.department_id ?? ""} options={[{ value: "", label: "Not set" }, ...departments.map((item) => ({ value: item.id, label: item.name }))]} onChange={(value) => onChange({ department_id: value || null })} /> : null}
-    <small className={styles.orgNote}>{profile.org_source === "hr" ? "From the HR file. " : profile.org_source === "self" ? "Set by you. " : ""}New ideas start with these. The next HR file updates them if it says otherwise.</small>
+    <small className={styles.orgNote}>New ideas start with these.</small>
   </div>;
 }

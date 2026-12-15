@@ -67,6 +67,7 @@ REVIEW_EDIT_FIELDS = (
     "title",
     "problem_statement",
     "business_case",
+    "measure_name",
     "current_state",
     "baseline_uom",
     "target_state",

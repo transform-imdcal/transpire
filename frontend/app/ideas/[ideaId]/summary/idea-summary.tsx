@@ -25,7 +25,7 @@ type JourneyStage = { stage_name: string; status: string; round_number: number; 
 export type IdeaSummaryRecord = {
   id: string; reference: string; title: string; status: string | null; idea_type: string; category: string | null; submitted_at: string | null;
   contributor: string | null; subcategory: string | null; process_area: string | null; impacts: string[] | null;
-  current_state: string | null; baseline_uom: string | null; target_state: string | null; target_uom: string | null;
+  measure_name?: string | null; current_state: string | null; baseline_uom: string | null; target_state: string | null; target_uom: string | null;
   problem_statement: string | null; business_case: string | null;
   estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; financial_currency?: string; impact_comment?: string | null; financial_comment?: string | null;
   site: string | null; department: string | null; approval_journey: JourneyStage[];
@@ -157,7 +157,8 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
 
 /** Problem, proposed improvement actions and expected result, as rows an approver can tell apart at a glance. */
 export function caseRows(idea: IdeaSummaryRecord) {
-  const result = idea.current_state || idea.target_state ? `${measure(idea.current_state, idea.baseline_uom) || "Not set"} → ${measure(idea.target_state, idea.target_uom) || "Not set"}` : "Not provided.";
+  const change = idea.current_state || idea.target_state ? `${measure(idea.current_state, idea.baseline_uom) || "Not set"} → ${measure(idea.target_state, idea.target_uom) || "Not set"}` : "Not provided.";
+  const result = idea.measure_name ? <><strong>{idea.measure_name}</strong>{": "}{change}</> : change;
   return [
     { label: "Problem", question: "What happens today", content: idea.shows_narrative ? idea.problem_statement || "Not provided." : <Hidden what="The problem statement" inline /> },
     { label: "Proposed improvement actions", question: "What will change", content: idea.shows_narrative ? idea.business_case || "Not provided." : <Hidden what="The proposed improvement actions" inline /> },

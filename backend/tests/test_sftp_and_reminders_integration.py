@@ -355,6 +355,7 @@ async def test_sftp_fetch_pins_host_key_and_reminders_escalate(tmp_path: Path) -
                 "title": "Label printers on every line",
                 "problem_statement": "Labels are hand-written.",
                 "business_case": "Fewer errors.",
+                "measure_name": "Changeover wait",
                 "current_state": "Manual",
                 "target_state": "Printed",
                 "impacts": ["quality"],

@@ -70,8 +70,12 @@ class ProfileSummary(BaseModel):
     avatar_updated_at: datetime | None
     site_id: uuid.UUID | None = None
     department_id: uuid.UUID | None = None
-    # "hr" when the HR file set them, "self" when the person did; the next HR file wins.
+    # "hr" when the HR file set them, "self" when the person did.
     org_source: str = ""
+    # Linked to a current HR record: site and department come from HR and are read-only.
+    hr_managed: bool = False
+    # The HR record carries the person's own name: the name is read-only too.
+    name_from_hr: bool = False
     sites: list[OrgOption] = Field(default_factory=list)
     departments: list[OrgOption] = Field(default_factory=list)
 

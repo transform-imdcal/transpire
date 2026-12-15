@@ -522,7 +522,7 @@ async def get_project_workspace(
             ),
             annual_target=target,
             kpi_only=charter.benefit_type == "kpi_only",
-            kpi_name=charter.kpi_name,
+            kpi_name=charter.kpi_name or idea.measure_name,
             kpi_baseline=" ".join(filter(None, [idea.current_state, idea.baseline_uom])),
             kpi_target=" ".join(filter(None, [idea.target_state, idea.target_uom])),
             can_record=can_manage_plan

@@ -17,6 +17,7 @@ from app.domains.files.controllers import (
     AttachmentScanPendingError,
     attachment_file,
     complete_upload,
+    download_attachment,
     get_attachment_policy,
     list_attachments,
     receive_local_upload,
@@ -211,6 +212,43 @@ async def view_attachment_page(
     )
 
 
+@router.get("/ideas/{idea_id}/attachments/{attachment_id}/download")
+async def download_attachment_file(
+    idea_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    identity: AuthenticatedIdentity,
+    tenant: TenantDependency,
+    settings: SettingsDependency,
+    session: SessionDependency,
+) -> Response:
+    """Excel originals only. PDFs, images and slides stay view-only."""
+    try:
+        served = await download_attachment(
+            tenant.tenant_id,
+            identity.user.id,
+            identity.roles,
+            idea_id,
+            attachment_id,
+            settings,
+            session,
+        )
+    except HANDLED as error:
+        raise _http(error) from error
+    headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"}
+    url = await served.storage.download_url(
+        served.key, served.file_name, served.content_type, False
+    )
+    if url:
+        return RedirectResponse(
+            url, status_code=status.HTTP_307_TEMPORARY_REDIRECT, headers=headers
+        )
+    path = served.storage.path(served.key)
+    if not path.is_file():
+        raise HTTPException(404, "Attachment not found.")
+    headers["Content-Disposition"] = content_disposition(served.file_name, False)
+    return FileResponse(path, media_type=served.content_type, headers=headers)
+
+
 @router.get("/ideas/{idea_id}/attachments/{attachment_id}/{variant}")
 async def open_attachment(
     idea_id: uuid.UUID,
@@ -221,7 +259,7 @@ async def open_attachment(
     settings: SettingsDependency,
     session: SessionDependency,
 ) -> Response:
-    """The badge thumbnail. The original file is never served: open pages instead."""
+    """The badge thumbnail. Originals are never served here: open pages, or download Excel."""
     try:
         served = await attachment_file(
             tenant.tenant_id,
@@ -265,6 +303,17 @@ async def upload_to_local_storage(
         )
     except HANDLED as error:
         raise _http(error) from error
+
+
+@router.get("/files/attachment-policy", response_model=AttachmentPolicyRecord)
+async def read_upload_policy(
+    _: ContributorIdentity,
+    tenant: TenantDependency,
+    settings: SettingsDependency,
+    session: SessionDependency,
+) -> AttachmentPolicyRecord:
+    """What can be attached, so a new idea's upload box is right before its draft exists."""
+    return await get_attachment_policy(tenant.tenant_id, settings, session)
 
 
 @router.get("/admin/configuration/attachment-policy", response_model=AttachmentPolicyRecord)

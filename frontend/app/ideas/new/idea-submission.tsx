@@ -81,7 +81,7 @@ type EditableIdea = {
   id: string; reference: string; status: "draft" | "needs_correction" | "submitted"; edit_mode?: "owner" | "reviewer"; updated_at: string; correction_reason: string | null; draft_step: number;
   idea_type: "kaizen" | "project"; project_category: string | null; project_subtype: string | null;
   site_id: string | null; department_id: string | null; category_id: string | null; subcategory_id: string | null;
-  title: string; problem_statement: string; business_case: string; current_state: string; baseline_uom: string; target_state: string; target_uom: string; target_completion_date: string | null;
+  title: string; problem_statement: string; business_case: string; measure_name?: string; current_state: string; baseline_uom: string; target_state: string; target_uom: string; target_completion_date: string | null;
   impacts: string[]; estimated_annual_saving: string | null; cost_avoidance: string | null; investment_required: string | null; financial_currency?: string; impact_comment?: string; financial_comment?: string;
 };
 type FormState = {
@@ -95,6 +95,7 @@ type FormState = {
   title: string;
   problem_statement: string;
   business_case: string;
+  measure_name: string;
   current_state: string;
   baseline_uom: string;
   target_state: string;
@@ -128,6 +129,7 @@ const initialForm: FormState = {
   title: "",
   problem_statement: "",
   business_case: "",
+  measure_name: "",
   current_state: "",
   baseline_uom: "",
   target_state: "",
@@ -316,6 +318,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
       title: current.title || guidance?.title_template || "",
       problem_statement: current.problem_statement || guidance?.problem || "",
       business_case: current.business_case || guidance?.business_case || "",
+      measure_name: current.measure_name || guidance?.kpi?.slice(0, 160) || "",
     }));
   };
 
@@ -455,11 +458,12 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
       if (!form.title.trim()) missing.title = true;
       if (!form.problem_statement.trim()) missing.problem_statement = true;
       if (!form.business_case.trim()) missing.business_case = true;
+      if (!form.measure_name.trim()) missing.measure_name = true;
       if (!form.current_state.trim()) missing.current_state = true;
       if (!form.target_state.trim()) missing.target_state = true;
       if (Object.keys(missing).length) {
         setFieldErrors(missing);
-        const firstId = missing.title ? "idea-title" : missing.problem_statement ? "problem-statement" : missing.business_case ? "business-case" : missing.current_state ? "current-state" : "target-state";
+        const firstId = missing.title ? "idea-title" : missing.problem_statement ? "problem-statement" : missing.business_case ? "business-case" : missing.measure_name ? "measure-name" : missing.current_state ? "current-state" : "target-state";
         return showError("Complete the highlighted idea details before continuing.", firstId);
       }
     }
@@ -714,6 +718,11 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
             </FormSection>
 
             <FormSection icon={<Target size={18} />} title="Before and after" required>
+              <div className={styles.measureName}>
+                <Field label="What are you measuring?" hint="The figure the before and after values describe." example="e.g. Tooling wait time per changeover" required invalid={Boolean(fieldErrors.measure_name)} count={`${form.measure_name.length} / 160`}>
+                  <input id="measure-name" aria-invalid={Boolean(fieldErrors.measure_name)} value={form.measure_name} maxLength={160} placeholder="e.g. Tooling wait time per changeover" onChange={(event) => update("measure_name", event.target.value)} />
+                </Field>
+              </div>
               <div className={styles.grid}>
                 <Field label="Current state" example="e.g. Average wait 22 min" required invalid={Boolean(fieldErrors.current_state)}>
                   <div className={styles.measureInput}><input id="current-state" aria-invalid={Boolean(fieldErrors.current_state)} value={form.current_state} placeholder="Today" onChange={(event) => update("current_state", event.target.value)} /><input aria-label="Unit of measure" value={form.baseline_uom} maxLength={40} placeholder="UoM, e.g. min, %, kg" onChange={(event) => { const uom = event.target.value; setForm((current) => ({ ...current, baseline_uom: uom, target_uom: uom })); }} /></div>
@@ -805,6 +814,7 @@ export function IdeaSubmission({ resumeIdeaId }: { resumeIdeaId?: string }) {
                 <ReviewFact label="Proposed improvement actions" value={form.business_case} />
               </div>
               <div className={styles.reviewGrid}>
+                <ReviewFact label="What is measured" value={form.measure_name || "Not provided"} />
                 <ReviewFact label="Current state" value={[form.current_state, form.baseline_uom].filter(Boolean).join(" · ") || "Not provided"} />
                 <ReviewFact label="Target state" value={[form.target_state, form.baseline_uom].filter(Boolean).join(" · ") || "Not provided"} />
               </div>
@@ -928,6 +938,7 @@ function toFormState(idea: EditableIdea): FormState {
     title: idea.title,
     problem_statement: idea.problem_statement,
     business_case: idea.business_case,
+    measure_name: idea.measure_name ?? "",
     current_state: idea.current_state,
     baseline_uom: idea.baseline_uom,
     target_state: idea.target_state,

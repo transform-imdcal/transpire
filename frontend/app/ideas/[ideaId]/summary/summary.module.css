@@ -86,5 +86,5 @@
 /* Each section is one white card; its heading is a solid-colour strip across the top of it. */
 .sections > section:has(> h2) { overflow: hidden; margin-bottom: 1.25rem; border: 1px solid var(--line); border-radius: var(--radius-overlay); padding: 0 1.1rem 1.1rem; background: var(--tp-surface); }
 .sections > section > h2 { margin: 0 -1.1rem 1rem; border-bottom: 1px solid var(--line); padding: .6rem 1.1rem; background: var(--tp-blue-soft); color: var(--blue-deep); font-size: var(--tp-text-md); letter-spacing: -.01em; line-height: 1.3; }
-/* Details already sit in a grid: inside the card they lose their own box. */
-.sections > section > dl { margin: -1rem -1.1rem -1.1rem; border: 0; border-radius: 0; }
+/* Details already sit in a grid: inside a card they lose their own box. The case list (no heading) is left alone. */
+.sections > section:has(> h2) > dl { margin: -1rem -1.1rem -1.1rem; border: 0; border-radius: 0; }

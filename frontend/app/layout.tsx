@@ -5,6 +5,9 @@ export const metadata: Metadata = {
   title: "TRANSPIRE | Ideate. Transform. Inspire.",
   description:
     "TRANSPIRE turns employee ideas into governed, measurable improvement across the organisation.",
+  applicationName: "TRANSPIRE",
+  // Safari "Add to Dock" / home screen: open in its own window under this name.
+  appleWebApp: { capable: true, title: "TRANSPIRE", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {

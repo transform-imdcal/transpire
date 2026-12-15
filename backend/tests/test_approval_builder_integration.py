@@ -321,6 +321,7 @@ async def test_hr_directory_drives_dynamic_approvals() -> None:
             "title": "Standardise unit six checks",
             "problem_statement": "Manual checks slow every batch in unit six.",
             "business_case": "Digital checks cut waiting time.",
+            "measure_name": "Changeover wait",
             "current_state": "18 minutes",
             "target_state": "8 minutes",
             "impacts": ["delivery"],

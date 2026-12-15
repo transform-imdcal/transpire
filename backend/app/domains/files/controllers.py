@@ -5,9 +5,11 @@ import hashlib
 import json
 import os
 import resource
+import shutil
 import sys
 import tempfile
 import uuid
+import zipfile
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -42,8 +44,20 @@ from app.domains.identity.models import User
 PURPOSE_IDEA_ATTACHMENT = "idea_attachment"
 PDF_TYPES = ("application/pdf",)
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/webp")
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+OFFICE_TYPES = (XLSX_TYPE, PPTX_TYPE)
+# The part every genuine workbook / presentation package has at its root.
+OFFICE_MAIN_PART = {XLSX_TYPE: "xl/workbook.xml", PPTX_TYPE: "ppt/presentation.xml"}
+OFFICE_EXTENSION = {XLSX_TYPE: "xlsx", PPTX_TYPE: "pptx"}
+# Workbooks don't survive a PDF render (wide sheets, hidden tabs, formulas), so people
+# download the original instead of viewing pages. Everything else stays view-only.
+DOWNLOADABLE_TYPES = (XLSX_TYPE,)
+MACOS_SOFFICE = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
 EDITABLE_STATUSES = (IdeaStatus.DRAFT, IdeaStatus.NEEDS_CORRECTION)
 RENDER_TIMEOUT_SECONDS = 30
+# LibreOffice starts slowly and big workbooks take a while to lay out.
+CONVERT_TIMEOUT_SECONDS = 90
 ABANDONED_AFTER = timedelta(hours=24)
 
 
@@ -87,10 +101,28 @@ def _scan_required(settings: Settings, storage: Storage) -> bool:
 # ---------------------------------------------------------------- policy
 
 
-def _accepted_types(policy: AttachmentPolicy | None) -> list[str]:
+def office_converter(settings: Settings) -> str | None:
+    """Path to LibreOffice's soffice, or None when Office files can't be converted here."""
+    configured = settings.office_converter_path.strip()
+    if configured:
+        return configured if os.access(configured, os.X_OK) else None
+    found = shutil.which("soffice") or shutil.which("libreoffice")
+    if found:
+        return found
+    return MACOS_SOFFICE if os.access(MACOS_SOFFICE, os.X_OK) else None
+
+
+def _accepted_types(policy: AttachmentPolicy | None, settings: Settings) -> list[str]:
     allow_pdf = policy.allow_pdf if policy else True
     allow_images = policy.allow_images if policy else True
-    return [*(PDF_TYPES if allow_pdf else ()), *(IMAGE_TYPES if allow_images else ())]
+    allow_office = policy.allow_office if policy else True
+    return [
+        *(PDF_TYPES if allow_pdf else ()),
+        *(IMAGE_TYPES if allow_images else ()),
+        # Excel is stored as uploaded; PowerPoint needs LibreOffice to become viewable pages.
+        *((XLSX_TYPE,) if allow_office else ()),
+        *((PPTX_TYPE,) if allow_office and office_converter(settings) else ()),
+    ]
 
 
 def _storage_ready(settings: Settings) -> bool:
@@ -109,10 +141,12 @@ def _policy_record(policy: AttachmentPolicy | None, settings: Settings) -> Attac
         max_file_mb=min(max_file_mb, settings.attachment_max_file_mb),
         allow_pdf=policy.allow_pdf if policy else True,
         allow_images=policy.allow_images if policy else True,
+        allow_office=policy.allow_office if policy else True,
         platform_max_files=settings.attachment_max_files,
         platform_max_file_mb=settings.attachment_max_file_mb,
-        accepted_types=_accepted_types(policy),
+        accepted_types=_accepted_types(policy, settings),
         storage_ready=_storage_ready(settings),
+        office_ready=office_converter(settings) is not None,
     )
 
 
@@ -157,11 +191,13 @@ async def update_attachment_policy(
             "max_file_mb": policy.max_file_mb,
             "allow_pdf": policy.allow_pdf,
             "allow_images": policy.allow_images,
+            "allow_office": policy.allow_office,
         }
         policy.max_files = command.max_files
         policy.max_file_mb = command.max_file_mb
         policy.allow_pdf = command.allow_pdf
         policy.allow_images = command.allow_images
+        policy.allow_office = command.allow_office
         await session.flush()
         record_audit_event(
             session,
@@ -248,6 +284,7 @@ def _record(
         page_count=stored.page_count,
         status=stored.status,
         has_preview=stored.preview_key is not None,
+        can_download=stored.content_type in DOWNLOADABLE_TYPES,
         uploaded_at=attachment.created_at,
         uploaded_by_name=uploader,
         can_remove=_can_remove(access, attachment),
@@ -317,6 +354,22 @@ def _keys(
     base = f"tenants/{tenant_id}/ideas/{idea_id}/files/{file_id}"
     base = f"{prefix}/{base}" if prefix else base
     return f"{base}/original", f"{base}/preview.webp"
+
+
+def _converted_key(stored: StoredFile) -> str:
+    return f"{stored.storage_key.rsplit('/', 1)[0]}/document.pdf"
+
+
+def _document_key(stored: StoredFile) -> str | None:
+    """Where the PDF converted from a PowerPoint original is kept, if it is one."""
+    return _converted_key(stored) if stored.content_type == PPTX_TYPE else None
+
+
+def _object_keys(stored: StoredFile) -> list[str]:
+    # Any Office file may have a converted PDF: early Excel uploads were converted too.
+    converted = _converted_key(stored) if stored.content_type in OFFICE_TYPES else None
+    keys = [stored.storage_key, stored.preview_key, converted]
+    return [key for key in keys if key]
 
 
 def _clean_name(name: str) -> str:
@@ -398,10 +451,13 @@ def _accepted_message(policy: AttachmentPolicyRecord) -> str:
     kinds = [
         *(["PDF"] if policy.allow_pdf else []),
         *(["PNG, JPEG or WebP images"] if policy.allow_images else []),
+        *(["Excel (.xlsx)"] if XLSX_TYPE in policy.accepted_types else []),
+        *(["PowerPoint (.pptx)"] if PPTX_TYPE in policy.accepted_types else []),
     ]
     if not kinds:
         return "Attachments are turned off for this workspace."
-    return f"Only {' and '.join(kinds)} can be attached."
+    listed = kinds[0] if len(kinds) == 1 else f"{', '.join(kinds[:-1])} and {kinds[-1]}"
+    return f"Only {listed} can be attached."
 
 
 async def receive_local_upload(
@@ -445,7 +501,72 @@ def _detect_type(head: bytes) -> str | None:
         return "image/jpeg"
     if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
         return "image/webp"
+    if head.startswith(b"PK\x03\x04"):
+        return "application/zip"
     return None
+
+
+def _office_type(path: Path) -> str | None:
+    """xlsx or pptx when the zip is a genuine, macro-free workbook or presentation."""
+    try:
+        with zipfile.ZipFile(path) as package:
+            names = set(package.namelist())
+    except (zipfile.BadZipFile, OSError, ValueError):
+        return None
+    if "[Content_Types].xml" not in names:
+        return None
+    # Macro projects belong in .xlsm/.pptm; a renamed one is refused rather than converted.
+    if any(name.casefold().endswith("vbaproject.bin") for name in names):
+        return None
+    for content_type, part in OFFICE_MAIN_PART.items():
+        if part in names:
+            return content_type
+    return None
+
+
+def _limit_converter() -> None:  # pragma: no cover - runs in the child process
+    # CPU only: soffice maps far more address space than the 1 GB the renderer gets.
+    resource.setrlimit(resource.RLIMIT_CPU, (CONVERT_TIMEOUT_SECONDS, CONVERT_TIMEOUT_SECONDS))
+
+
+async def _convert_to_pdf(converter: str, source: Path, extension: str) -> Path | None:
+    """Convert an Office file with headless LibreOffice. Returns the PDF, or None."""
+
+    workdir = source.parent / "convert"
+    workdir.mkdir()
+    named = workdir / f"document.{extension}"
+    shutil.copyfile(source, named)
+    # A private profile per run: parallel conversions never share LibreOffice's lock.
+    profile = (workdir / "profile").as_uri()
+    process = await asyncio.create_subprocess_exec(
+        converter,
+        f"-env:UserInstallation={profile}",
+        "--headless",
+        "--norestore",
+        "--nolockcheck",
+        "--nodefault",
+        "--convert-to",
+        "pdf",
+        "--outdir",
+        str(workdir),
+        str(named),
+        cwd=str(workdir),
+        env={"PATH": os.environ.get("PATH", ""), "HOME": str(workdir)},
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+        preexec_fn=_limit_converter,
+        start_new_session=True,
+    )
+    try:
+        await asyncio.wait_for(process.wait(), CONVERT_TIMEOUT_SECONDS)
+    except TimeoutError:
+        process.kill()
+        await process.wait()
+        return None
+    target = workdir / "document.pdf"
+    if process.returncode != 0 or not target.is_file() or target.stat().st_size == 0:
+        return None
+    return target
 
 
 def _limit_child() -> None:  # pragma: no cover - runs in the child process
@@ -523,7 +644,8 @@ async def complete_upload(
 
     # Verify and render outside the transaction: this is the slow part.
     async def reject(message: str) -> AttachmentRejectedError:
-        await storage.delete([original_key, preview_key])
+        document_key = f"{original_key.rsplit('/', 1)[0]}/document.pdf"
+        await storage.delete([original_key, preview_key, document_key])
         async with session.begin():
             await apply_tenant_to_transaction(session, tenant_id)
             doomed = await session.get(StoredFile, stored.id)
@@ -543,14 +665,42 @@ async def complete_upload(
         except StoredObjectMissingError:
             raise AttachmentRejectedError("The upload hasn't arrived yet. Try again.") from None
         detected = _detect_type(await asyncio.to_thread(_read_head, source))
+        if detected == "application/zip":
+            detected = await asyncio.to_thread(_office_type, source)
         if detected != declared_type:
             raise await reject(
-                "This file's contents don't match its type. Only real PDF or image files can be attached."
+                "This file's contents don't match its type. Only real PDF, image, Excel or"
+                " PowerPoint files can be attached."
             )
         digest = await asyncio.to_thread(_sha256, source)
-        pages = await _render_preview("pdf" if detected in PDF_TYPES else "image", source, preview)
+        rendered, document_key = source, None
+        if detected == PPTX_TYPE:
+            converter = office_converter(settings)
+            converted = (
+                await _convert_to_pdf(converter, source, OFFICE_EXTENSION[detected])
+                if converter
+                else None
+            )
+            if converted is None:
+                raise await reject(
+                    "This file couldn't be opened for viewing. It may be damaged or password"
+                    " protected."
+                )
+            rendered = converted
+            document_key = f"{original_key.rsplit('/', 1)[0]}/document.pdf"
+        kind = "image" if detected in IMAGE_TYPES else "pdf"
+        # Workbooks are downloaded, not viewed: no pages and no thumbnail to draw.
+        pages = (
+            None
+            if detected in DOWNLOADABLE_TYPES
+            else await _render_preview(kind, rendered, preview)
+        )
         if detected in IMAGE_TYPES and pages is None:
             raise await reject("This image couldn't be read. It may be damaged.")
+        if detected == PPTX_TYPE and pages is None:
+            raise await reject("This file couldn't be opened for viewing. It may be damaged.")
+        if document_key:
+            await storage.put_bytes(document_key, rendered.read_bytes(), "application/pdf")
         has_preview = pages is not None and preview.is_file()
         if has_preview:
             await storage.put_bytes(preview_key, preview.read_bytes(), "image/webp")
@@ -638,7 +788,7 @@ async def remove_attachment(
             raise AttachmentRejectedError(
                 "Reviewers have already seen this file, so it can't be removed."
             )
-        keys = [stored.storage_key, *([stored.preview_key] if stored.preview_key else [])]
+        keys = _object_keys(stored)
         if stored.status == StoredFileStatus.READY.value:
             record_audit_event(
                 session,
@@ -684,12 +834,22 @@ async def attachment_file(
             raise AttachmentNotFoundError
         if variant == "preview" and stored.preview_key is None:
             raise AttachmentNotFoundError
-        original_key = stored.storage_key
-        served = (
-            ServedFile(storage, stored.preview_key, "preview.webp", "image/webp", True)
-            if variant == "preview"
-            else ServedFile(storage, original_key, stored.original_name, stored.content_type, True)
-        )
+        original_key, document_key = stored.storage_key, _document_key(stored)
+        if variant == "download" and stored.content_type not in DOWNLOADABLE_TYPES:
+            raise AttachmentNotFoundError
+        if variant == "preview":
+            served = ServedFile(storage, stored.preview_key, "preview.webp", "image/webp", True)
+        elif variant == "download":
+            served = ServedFile(
+                storage, original_key, stored.original_name, stored.content_type, False
+            )
+        elif document_key:
+            # Excel/PowerPoint are viewed through the PDF converted from them on upload.
+            served = ServedFile(storage, document_key, "document.pdf", "application/pdf", True)
+        else:
+            served = ServedFile(
+                storage, original_key, stored.original_name, stored.content_type, True
+            )
     # The original's scan result gates its preview too: the preview was drawn from it.
     if _scan_required(settings, storage):
         status = await storage.scan_status(original_key)
@@ -699,6 +859,37 @@ async def attachment_file(
             raise AttachmentBlockedError
     if await storage.size(served.key) is None:
         raise AttachmentExpiredError
+    return served
+
+
+async def download_attachment(
+    tenant_id: uuid.UUID,
+    user_id: uuid.UUID,
+    roles: list[str],
+    idea_id: uuid.UUID,
+    attachment_id: uuid.UUID,
+    settings: Settings,
+    session: AsyncSession,
+) -> ServedFile:
+    """The original of a downloadable attachment (Excel), with the download audited."""
+    served = await attachment_file(
+        tenant_id, user_id, roles, idea_id, attachment_id, "download", settings, session
+    )
+    async with session.begin():
+        await apply_tenant_to_transaction(session, tenant_id)
+        reference = await session.scalar(select(Idea.reference).where(Idea.id == idea_id))
+        record_audit_event(
+            session,
+            tenant_id=tenant_id,
+            actor_user_id=user_id,
+            subject_user_id=None,
+            event_type="idea.attachment_downloaded",
+            entity_type="idea",
+            entity_id=idea_id,
+            entity_reference=reference,
+            summary=f"Downloaded {served.file_name} from {reference}.",
+            details={"attachment_id": str(attachment_id), "file_name": served.file_name},
+        )
     return served
 
 
@@ -725,6 +916,8 @@ async def watermarked_page(
     served = await attachment_file(
         tenant_id, user_id, roles, idea_id, attachment_id, "content", settings, session
     )
+    if served.content_type in DOWNLOADABLE_TYPES:
+        raise AttachmentPageNotFoundError
     kind = "pdf" if served.content_type in PDF_TYPES else "image"
     with tempfile.TemporaryDirectory(prefix="transpire-page-") as workdir:
         source, target = Path(workdir) / "original", Path(workdir) / "page.jpg"
@@ -789,7 +982,7 @@ async def purge_abandoned_uploads(
                 )
             ).all()
         )
-        keys = [key for stored in doomed for key in (stored.storage_key, stored.preview_key) if key]
+        keys = [key for stored in doomed for key in _object_keys(stored)]
         for stored in doomed:
             await session.delete(stored)
     await storage.delete(keys)

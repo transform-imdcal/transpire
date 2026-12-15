@@ -224,6 +224,7 @@ async def test_hods_are_consulted_comments_gate_decisions_and_roles_are_announce
             "title": "Shared torque tools",
             "problem_statement": "Each line buys its own torque tools.",
             "business_case": "Sharing cuts spend.",
+            "measure_name": "Changeover wait",
             "current_state": "6 sets",
             "target_state": "3 sets",
             "impacts": ["cost"],
