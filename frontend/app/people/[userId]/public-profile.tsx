@@ -1,7 +1,7 @@
 "use client";
 
-import { Award, Check, Copy, Handshake, Info, Mail, RefreshCw, ThumbsUp, Trophy, UserPlus, UsersRound } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Award, Check, Copy, Handshake, Info, Lock, Mail, RefreshCw, ThumbsUp, Trophy, UserPlus, UsersRound } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { TenantLink as Link } from "@/components/app/tenant-link";
 import { IdeaStatusPill, ideaStatusLabel } from "@/components/ui/idea-status";
@@ -16,7 +16,7 @@ import styles from "./public-profile.module.css";
 type Day = { date: string; count: number };
 type SharedIdea = { id: string; reference: string; title: string; status: string; viewer_role: string; person_role: string };
 type ActionIdea = { id: string; reference: string; title: string; status: string; endorse_blocked: string | null; team_blocked: string | null };
-type Profile = {
+export type Profile = {
   user_id: string;
   display_name: string;
   email: string;
@@ -99,36 +99,45 @@ export function PublicProfile({ userId }: { userId: string }) {
 }
 
 function Identity({ profile, onAsk }: { profile: Profile; onAsk: (ask: Ask) => void }) {
-  const [copied, setCopied] = useState(false);
-  const place = [profile.site, profile.department, profile.organisation].filter(Boolean).join(" · ");
   const endorseable = profile.my_ideas.some((idea) => !idea.endorse_blocked);
   const teamable = profile.my_ideas.some((idea) => !idea.team_blocked);
+  const actions = profile.is_me ? <Link className={styles.secondary} href="/profile?tab=settings">Edit your profile</Link> : profile.can_request ? (
+    <div className={styles.actions}>
+      <button type="button" className={styles.primary} onClick={() => onAsk("endorse")} disabled={!endorseable} title={endorseable ? undefined : profile.my_ideas.length ? "None of your ideas can ask them right now" : "Submit an idea first"}><ThumbsUp size={15} aria-hidden="true" />Ask to endorse</button>
+      <button type="button" className={styles.secondary} onClick={() => onAsk("team")} disabled={!teamable} title={teamable ? undefined : "None of your approved ideas can add them"}><UserPlus size={15} aria-hidden="true" />Invite to team</button>
+    </div>
+  ) : null;
+  return <ProfileHeader profile={profile} actions={actions} />;
+}
+
+/** Who someone is: the top of a public profile, and of your own. */
+export function ProfileHeader({ profile, actions, photo, signedInText }: { profile: Profile; actions?: ReactNode; photo?: ReactNode; signedInText?: string }) {
+  const [copied, setCopied] = useState(false);
+  const place = [profile.site, profile.department, profile.organisation].filter(Boolean).join(" · ");
   const copy = () => {
     void navigator.clipboard?.writeText(profile.email).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 1600); });
   };
   return (
     <section className={styles.identity} aria-label="Who they are">
-      <PersonAvatar name={profile.display_name} userId={profile.user_id} photoVersion={profile.has_photo ? profile.photo_version : null} size="lg" />
+      {photo ?? <PersonAvatar name={profile.display_name} userId={profile.user_id} photoVersion={profile.has_photo ? profile.photo_version : null} size="lg" />}
       <div className={styles.who}>
         <h2>{profile.display_name}<span className={styles.role}>{profile.role}</span>{profile.active ? null : <span className={styles.inactive}>No longer active</span>}</h2>
         {place ? <p>{place}</p> : null}
         <div className={styles.contact}>
           <a href={`mailto:${profile.email}`}><Mail size={14} aria-hidden="true" />{profile.email}</a>
           <button type="button" onClick={copy} aria-label={`Copy ${profile.email}`}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
-          <span className={styles.seen}>{signedIn(profile.last_signed_in_on)}</span>
+          <span className={styles.seen}>{signedInText ?? signedIn(profile.last_signed_in_on)}</span>
         </div>
       </div>
-      {profile.is_me ? <Link className={styles.secondary} href="/profile">Edit your profile</Link> : profile.can_request ? (
-        <div className={styles.actions}>
-          <button type="button" className={styles.primary} onClick={() => onAsk("endorse")} disabled={!endorseable} title={endorseable ? undefined : profile.my_ideas.length ? "None of your ideas can ask them right now" : "Submit an idea first"}><ThumbsUp size={15} aria-hidden="true" />Ask to endorse</button>
-          <button type="button" className={styles.secondary} onClick={() => onAsk("team")} disabled={!teamable} title={teamable ? undefined : "None of your approved ideas can add them"}><UserPlus size={15} aria-hidden="true" />Invite to team</button>
-        </div>
-      ) : null}
+      {actions}
     </section>
   );
 }
 
-function Contribution({ profile }: { profile: Profile }) {
+/** Private savings: your own figure, shown to you even when colleagues can't see it. */
+export type PrivateSavings = { lakhs: number; isPublic: boolean };
+
+export function Contribution({ profile, privateSavings }: { profile: Profile; privateSavings?: PrivateSavings }) {
   const c = profile.contribution;
   const weeks = useMemo(() => {
     const cells: Array<Day | null> = [...c.calendar];
@@ -143,7 +152,8 @@ function Contribution({ profile }: { profile: Profile }) {
         <div><dt>Approved</dt><dd>{c.approved}</dd></div>
         <div><dt>Implemented</dt><dd>{c.implemented}</dd></div>
         <div><dt>Endorsements received</dt><dd>{c.endorsements_received}</dd></div>
-        {c.savings_lakhs !== null ? <div><dt>Savings</dt><dd>{lakhs(c.savings_lakhs)}</dd></div> : null}
+        {privateSavings ? <div className={privateSavings.isPublic ? undefined : styles.privateStat}><dt>Savings</dt><dd>{lakhs(privateSavings.lakhs)}</dd>{privateSavings.isPublic ? null : <Link href="/profile?tab=settings#privacy" className={styles.hiddenNote}><Lock size={12} aria-hidden="true" />Hidden from colleagues</Link>}</div>
+          : c.savings_lakhs !== null ? <div><dt>Savings</dt><dd>{lakhs(c.savings_lakhs)}</dd></div> : null}
       </dl>
       <div className={styles.graphFrame}>
         <div className={styles.graph} aria-label="Ideas submitted over the last 12 months">
@@ -155,7 +165,7 @@ function Contribution({ profile }: { profile: Profile }) {
   );
 }
 
-function Recognition({ profile }: { profile: Profile }) {
+export function Recognition({ profile }: { profile: Profile }) {
   const { rank, people_ranked: total, ranked_by: by } = profile.standing;
   const year = `FY ${profile.contribution.financial_year}–${String(profile.contribution.financial_year + 1).slice(-2)}`;
   const podium = rank !== null && rank <= 3 ? rank : undefined;
@@ -237,7 +247,7 @@ function IdeaPicker({ profile, initial, onClose, onSent }: { profile: Profile; i
   );
 }
 
-function signedIn(day: string | null) {
+export function signedIn(day: string | null) {
   if (!day) return "Hasn't signed in yet";
   const days = Math.round((new Date(new Date().toDateString()).getTime() - new Date(`${day}T00:00:00`).getTime()) / 86_400_000);
   if (days <= 0) return "Signed in today";
@@ -246,7 +256,7 @@ function signedIn(day: string | null) {
   return `Last signed in ${new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`;
 }
 
-function lakhs(value: number) {
+export function lakhs(value: number) {
   if (value >= 100) return `₹${(value / 100).toFixed(2)} Cr`;
   return `₹${value.toFixed(value >= 10 ? 1 : 2)} L`;
 }

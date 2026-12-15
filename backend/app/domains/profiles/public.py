@@ -29,6 +29,7 @@ from app.domains.ideas.leaderboard import _period, standing_of
 from app.domains.ideas.models import (
     Idea,
     IdeaEndorsement,
+    IdeaJoinRequest,
     IdeaStatus,
     ProjectCharter,
 )
@@ -43,6 +44,8 @@ from app.domains.identity.models import (
 )
 from app.domains.profiles.schemas import (
     ContributionDay,
+    MyWork,
+    OwnOverview,
     ProfileActionIdea,
     ProfileSettings,
     PublicContribution,
@@ -435,3 +438,106 @@ async def invite_to_team(
             details={"outcome": outcome, "from": "profile"},
         )
         return outcome
+
+
+async def read_own_overview(
+    tenant_id: uuid.UUID, user_id: uuid.UUID, roles: list[str], session: AsyncSession
+) -> OwnOverview:
+    async with session.begin():
+        await apply_tenant_to_transaction(session, tenant_id)
+        user = await session.get(User, user_id)
+        membership = await session.scalar(
+            select(Membership).where(
+                Membership.tenant_id == tenant_id, Membership.user_id == user_id
+            )
+        )
+        if user is None or membership is None:
+            raise PersonNotFoundError
+        settings = ProfileSettings.model_validate(user.profile_settings or {})
+        standing = await standing_of(session, tenant_id, user_id, roles)
+        start, end, _ = _period(standing.financial_year, "all")
+
+        async def count(statement) -> int:
+            return int(await session.scalar(statement) or 0)
+
+        drafts = await count(
+            select(func.count())
+            .select_from(Idea)
+            .where(
+                Idea.tenant_id == tenant_id,
+                Idea.submitter_user_id == user_id,
+                Idea.status == IdeaStatus.DRAFT,
+            )
+        )
+        endorsement_requests = await count(
+            select(func.count())
+            .select_from(IdeaEndorsement)
+            .where(
+                IdeaEndorsement.tenant_id == tenant_id,
+                IdeaEndorsement.endorser_user_id == user_id,
+                IdeaEndorsement.status == "requested",
+            )
+        )
+        join_requests = await count(
+            select(func.count())
+            .select_from(IdeaJoinRequest)
+            .join(Idea, Idea.id == IdeaJoinRequest.idea_id)
+            .where(
+                IdeaJoinRequest.tenant_id == tenant_id,
+                Idea.submitter_user_id == user_id,
+                IdeaJoinRequest.status == "pending",
+            )
+        )
+        endorsements_given = await count(
+            select(func.count())
+            .select_from(IdeaEndorsement)
+            .where(
+                IdeaEndorsement.tenant_id == tenant_id,
+                IdeaEndorsement.endorser_user_id == user_id,
+                IdeaEndorsement.status == "endorsed",
+                IdeaEndorsement.responded_at >= start,
+                IdeaEndorsement.responded_at < end,
+            )
+        )
+        last_session = await session.scalar(
+            select(func.max(AuthSession.created_at)).where(
+                AuthSession.tenant_id == tenant_id, AuthSession.user_id == user_id
+            )
+        )
+        roles_by_idea = await involvement(session, tenant_id, user_id, membership.id)
+        work: list[MyWork] = []
+        if roles_by_idea:
+            rows = (
+                await session.execute(
+                    select(Idea, Project.id, Project.reference, Project.status)
+                    .outerjoin(Project, Project.idea_id == Idea.id)
+                    .where(Idea.tenant_id == tenant_id, Idea.id.in_(list(roles_by_idea)))
+                    .order_by(Idea.updated_at.desc())
+                    .limit(100)
+                )
+            ).all()
+            for idea, project_id, project_reference, project_status in rows:
+                work.append(
+                    MyWork(
+                        idea_id=idea.id,
+                        reference=idea.reference,
+                        title=idea.title or "Untitled idea",
+                        status=idea.status.value,
+                        role=roles_by_idea[idea.id],
+                        project_id=project_id,
+                        project_reference=project_reference,
+                        project_status=project_status,
+                        updated_at=idea.updated_at,
+                    )
+                )
+        tally = standing.tally
+        return OwnOverview(
+            savings_lakhs=float(round(tally.savings, 2)) if tally else 0.0,
+            savings_public=settings.show_savings_on_profile,
+            drafts=drafts,
+            endorsement_requests=endorsement_requests,
+            join_requests=join_requests,
+            endorsements_given=endorsements_given,
+            last_signed_in_at=last_session,
+            work=work,
+        )

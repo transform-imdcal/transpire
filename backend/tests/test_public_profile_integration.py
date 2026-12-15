@@ -189,3 +189,14 @@ async def test_public_profile_and_requests_from_it() -> None:
         assert saved.status_code == 200, saved.text
         mine = (await owner.get(f"{prefix}/people/{owner_id}")).json()
         assert mine["contribution"]["savings_lakhs"] == 5.0  # an admin always sees money
+
+        # Your own overview: the private parts of your profile.
+        overview = (await owner.get(f"{prefix}/profile/overview")).json()
+        assert overview["savings_lakhs"] == 5.0 and overview["savings_public"] is True
+        assert overview["drafts"] == 0 and overview["join_requests"] == 0
+        assert [(w["idea_id"], w["role"]) for w in overview["work"]] == [(idea_id, "owner")]
+        assert overview["last_signed_in_at"] is not None
+        hers = (await friend.get(f"{prefix}/profile/overview")).json()
+        assert hers["endorsement_requests"] == 1 and hers["endorsements_given"] == 0
+        assert [(w["idea_id"], w["role"]) for w in hers["work"]] == [(idea_id, "team")]
+        assert hers["savings_public"] is False

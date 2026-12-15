@@ -151,3 +151,31 @@ class PublicProfile(BaseModel):
 
 class TeamInviteCommand(BaseModel):
     idea_id: uuid.UUID
+
+
+class MyWork(BaseModel):
+    """An idea (and its project, once there is one) the signed-in person is part of."""
+
+    idea_id: uuid.UUID
+    reference: str
+    title: str
+    status: str
+    role: str  # owner | team | endorser
+    project_id: uuid.UUID | None = None
+    project_reference: str | None = None
+    project_status: str | None = None
+    updated_at: datetime
+
+
+class OwnOverview(BaseModel):
+    """What only the person sees on their own profile."""
+
+    # ₹ lakhs this financial year, whatever the profile's savings setting says.
+    savings_lakhs: float | None = None
+    savings_public: bool
+    drafts: int
+    endorsement_requests: int
+    join_requests: int
+    endorsements_given: int
+    last_signed_in_at: datetime | None = None
+    work: list[MyWork] = Field(default_factory=list)

@@ -82,3 +82,6 @@
 
 @media (hover: hover) and (pointer: fine) { .secondary:hover:not(:disabled) { background: var(--tp-blue-soft); } .primary:hover:not(:disabled) { border-color: var(--blue-deep); background: var(--blue-deep); } }
 @media (max-width: 48rem) { .identity { grid-template-columns: auto minmax(0, 1fr); } .actions, .identity > a { grid-column: 1 / -1; } }
+.privateStat { outline: 1px dashed var(--tp-line-strong); outline-offset: -1px; }
+.hiddenNote { display: inline-flex; align-items: center; gap: .3rem; color: var(--blue-deep); font-size: var(--tp-text-xs); font-weight: 700; text-decoration: none; }
+.hiddenNote:hover { text-decoration: underline; }
