@@ -1,0 +1,16 @@
+Your idea was reclassified.
+
+Hi {{ recipient_name.split(' ')[0] }}, {{ admin_name }} updated how your idea is classified. Nothing else about it changed.
+
+Reason: {{ reason }}
+
+Reference: {{ idea_reference }}
+Idea: {{ idea_title }}
+{% for field, change in changes %}{{ field }}: {{ change }}
+{% endfor %}
+{{ action_label }}: {{ action_url }}
+{% if secondary_url is defined %}{{ secondary_label }}: {{ secondary_url }}{% endif %}
+
+If this looks wrong, reply to your Workspace Admin.
+
+{% include "_footer.txt" %}

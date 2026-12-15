@@ -53,6 +53,17 @@ TEMPLATE_CASES = {
         "secondary_url": "https://example.transpire.test/t/example/profile",
         "secondary_label": "Manage preferences",
     },
+    "idea_reclassified": {
+        "recipient_name": "Avery <script>",
+        "tenant_name": "Example Industries",
+        "admin_name": "Jordan Lee",
+        "idea_reference": "IDEA-2026-0001",
+        "idea_title": "Reduce changeover waiting time",
+        "changes": [["Site", "Corporate Office → Bavla"]],
+        "reason": "Work happens at <b>Bavla</b>.",
+        "action_url": "https://example.transpire.test/ideas/1",
+        "action_label": "View your idea",
+    },
     "project_charter_ready": {
         "recipient_name": "Avery <script>",
         "tenant_name": "Example Industries",

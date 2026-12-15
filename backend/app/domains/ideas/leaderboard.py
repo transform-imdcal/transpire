@@ -23,6 +23,7 @@ from sqlalchemy.orm import aliased
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.configuration.models import ConfigurationItem
 from app.domains.ideas.models import Idea, IdeaBankPolicy, IdeaStatus
+from app.domains.ideas.org_fallback import effective_site_id
 from app.domains.identity.access import is_workspace_admin
 from app.domains.identity.models import User
 from app.domains.projects.controllers import annual_target_lakhs, benefit_totals
@@ -142,12 +143,13 @@ async def get_leaderboard(
         first_year = financial_year_of(first.date()) if first else current_year
         years = list(range(current_year, min(first_year, year) - 1, -1))
 
+        site_of_idea = effective_site_id()
         statement = (
             select(
                 Idea, User.display_name, User.email, site.id, site.name, Project.id, Project.status
             )
             .join(User, User.id == Idea.submitter_user_id)
-            .outerjoin(site, site.id == Idea.site_id)
+            .outerjoin(site, site.id == site_of_idea)
             .outerjoin(Project, Project.idea_id == Idea.id)
             .where(
                 Idea.tenant_id == tenant_id,

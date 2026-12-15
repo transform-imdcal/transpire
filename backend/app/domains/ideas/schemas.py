@@ -153,6 +153,38 @@ class TeamPerson(BaseModel):
     photo_version: int | None = None
 
 
+class IdeaReclassifyCommand(BaseModel):
+    """An admin's correction of how an idea is classified. Content is never touched."""
+
+    idea_type: IdeaType
+    project_category: str | None = Field(default=None, max_length=80)
+    project_subtype: str | None = Field(default=None, max_length=80)
+    site_id: uuid.UUID | None = None
+    department_id: uuid.UUID | None = None
+    category_id: uuid.UUID | None = None
+    subcategory_id: uuid.UUID | None = None
+    reason: str = Field(min_length=3, max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def _reason_has_words(cls, value: str) -> str:
+        if len(value.strip()) < 3:
+            raise ValueError("Say briefly why the idea is being reclassified.")
+        return value.strip()
+
+
+class ReclassifyState(BaseModel):
+    """The idea's current classification, for the Reclassify dialog (Workspace Admins only)."""
+
+    idea_type: str
+    project_category: str | None = None
+    project_subtype: str | None = None
+    site_id: uuid.UUID | None = None
+    department_id: uuid.UUID | None = None
+    category_id: uuid.UUID | None = None
+    subcategory_id: uuid.UUID | None = None
+
+
 class IdeaSummaryRecord(IdeaBankEntry):
     """Read-only view of one idea for anyone who can see it in the Idea Bank.
 
@@ -186,6 +218,8 @@ class IdeaSummaryRecord(IdeaBankEntry):
     shows_narrative: bool = False
     shows_contributor: bool = False
     shows_financials: bool = False
+    # Set for Workspace Admins on a submitted idea: they may correct its classification.
+    reclassify: ReclassifyState | None = None
 
 
 class ExchangeRateRecord(BaseModel):

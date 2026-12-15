@@ -66,6 +66,7 @@ from app.domains.ideas.endorsements import (
 from app.domains.ideas.fx import ExchangeRateUnavailableError, get_inr_usd_rate
 from app.domains.ideas.leaderboard import IdeaType as LeaderboardIdeaType
 from app.domains.ideas.leaderboard import Leaderboard, Quarter, get_leaderboard
+from app.domains.ideas.reclassify import ReclassifyAccessError, ReclassifyError, reclassify_idea
 from app.domains.ideas.schemas import (
     ApprovalDecisionCommand,
     DelegateApprovalCommand,
@@ -77,6 +78,7 @@ from app.domains.ideas.schemas import (
     IdeaBankPolicyCommand,
     IdeaBankPolicySummary,
     IdeaDetailRecord,
+    IdeaReclassifyCommand,
     IdeaRecord,
     IdeaSubmissionCatalog,
     IdeaSummaryRecord,
@@ -270,6 +272,37 @@ async def answer_join_request(
         ) from error
     except JoinRequestError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/{idea_id}/reclassify")
+async def post_reclassify_idea(
+    idea_id: uuid.UUID,
+    command: IdeaReclassifyCommand,
+    identity: AuthenticatedIdentity,
+    tenant: TenantDependency,
+    settings: SettingsDependency,
+    session: SessionDependency,
+) -> dict[str, list[dict[str, str]]]:
+    """A Workspace Admin corrects an idea's type, site, department or category, with a reason."""
+    try:
+        changes = await reclassify_idea(
+            tenant_id=tenant.tenant_id,
+            actor=identity,
+            roles=identity.roles,
+            idea_id=idea_id,
+            command=command,
+            settings=settings,
+            session=session,
+        )
+    except IdeaNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Idea not found.") from error
+    except ReclassifyAccessError as error:
+        raise HTTPException(
+            status_code=403, detail="Only Workspace Admins can reclassify a submitted idea."
+        ) from error
+    except ReclassifyError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"changes": changes}
 
 
 @router.get("/{idea_id}/endorsements", response_model=EndorsementPanel)

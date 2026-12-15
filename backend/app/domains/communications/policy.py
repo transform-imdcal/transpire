@@ -105,6 +105,14 @@ CATALOG: tuple[NotificationType, ...] = (
         legacy_preference=IDEA,
     ),
     NotificationType(
+        "idea_reclassified",
+        "ideas",
+        "Idea reclassified",
+        "A Workspace Admin changed the idea's type, site, department or category.",
+        "Idea owner",
+        legacy_preference=IDEA,
+    ),
+    NotificationType(
         "comment_posted",
         "ideas",
         "New comment",

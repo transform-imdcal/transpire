@@ -14,6 +14,7 @@ from app.domains.communications.schemas import EmailMessage
 from app.domains.identity.models import (
     AuthenticationEvent,
     AuthSession,
+    InvitationToken,
     MembershipStatus,
     PasswordResetToken,
     TenantSSOConfiguration,
@@ -1023,6 +1024,18 @@ async def accept_invitation(
                 record.membership.failed_sign_in_attempts = 0
                 record.membership.locked_until = None
                 record.invitation.accepted_at = now
+                # Older links from earlier resends stop working once one is used.
+                await session.execute(
+                    update(InvitationToken)
+                    .where(
+                        InvitationToken.tenant_id == tenant_id,
+                        InvitationToken.email == record.invitation.email,
+                        InvitationToken.id != record.invitation.id,
+                        InvitationToken.accepted_at.is_(None),
+                        InvitationToken.revoked_at.is_(None),
+                    )
+                    .values(revoked_at=now)
+                )
                 session.add(
                     _authentication_event(
                         tenant_id=tenant_id,

@@ -2,6 +2,7 @@
 
 import os
 import uuid
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -11,6 +12,7 @@ from app.core.config import get_settings
 from app.core.database import session_factory
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.directory.models import DirectoryEmployee
+from app.domains.ideas.models import Idea, IdeaStatus
 from app.main import app
 from tests.test_approval_builder_integration import _join
 
@@ -166,6 +168,21 @@ async def test_hr_file_populates_sites_departments_and_profiles() -> None:
         # An idea that already has a department keeps it when HR moves the person.
         kept = (await owner.get(f"{prefix}/ideas/{draft.json()['id']}")).json()
         assert kept["department_id"] == departments["Scale-up"]["id"]
+
+        # Reports place an idea with no site of its own at its submitter's site.
+        async with session_factory() as session, session.begin():
+            await apply_tenant_to_transaction(session, tenant_id)
+            idea = await session.get(Idea, uuid.UUID(draft.json()["id"]))
+            assert idea is not None
+            idea.site_id = None
+            idea.status = IdeaStatus.SUBMITTED
+            idea.submitted_at = datetime.now(UTC)
+        board = (await owner.get(f"{prefix}/ideas/leaderboard")).json()
+        assert [row["name"] for row in board["sites"]] == ["Bavla Unit 6"]
+        dashboard = await owner.get(
+            f"{prefix}/ideas/dashboard", params={"site_id": sites["Bavla"]["id"]}
+        )
+        assert dashboard.status_code == 200, dashboard.text
 
         # A location HR knows about shows on the admin Sites page without waiting for a sync.
         async with session_factory() as session, session.begin():

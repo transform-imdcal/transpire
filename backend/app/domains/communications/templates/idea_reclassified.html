@@ -1,0 +1,13 @@
+{% extends "base_modern.html" %}
+{% from "_components.html" import details, closing %}
+{% block preheader %}{{ admin_name }} updated how {{ idea_reference }} is classified.{% endblock %}
+{% block badge %}Reclassified{% endblock %}
+{% block title %}Your idea was reclassified.{% endblock %}
+{% block intro %}Hi {{ recipient_name.split(' ')[0] }}, {{ admin_name }} updated how your idea is classified. Nothing else about it changed.{% endblock %}
+{% block body %}
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 22px;">
+    <tr><td style="border-left:3px solid #006fae;padding:4px 0 4px 16px;font-size:15px;line-height:24px;color:#0c2340;white-space:pre-line;">{{ reason }}</td></tr>
+  </table>
+  {{ details([("Reference", idea_reference), ("Idea", idea_title)] + changes) }}
+  {{ closing("If this looks wrong, reply to your Workspace Admin.") }}
+{% endblock %}
