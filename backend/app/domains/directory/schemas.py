@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 def _clean_domains(domains: list[str]) -> list[str]:
@@ -22,8 +22,9 @@ class SourceCommand(BaseModel):
     # Block a file when more than this share of the source's active employees disappears.
     max_drop_percent: int = Field(default=10, ge=1, le=100)
     retention_days: int = Field(default=90, ge=1, le=3650)
-    # e.g. ``Dishman_HR_*``. Empty accepts any file name.
+    # e.g. ``Dishman_HR_*`` (pattern) or ``HR_Master.xlsx`` (exact). Empty accepts any name.
     file_name_pattern: str = Field(default="", max_length=120)
+    file_name_match: str = Field(default="pattern", pattern="^(pattern|exact)$")
 
     @field_validator("name")
     @classmethod
@@ -42,11 +43,19 @@ class SourceCommand(BaseModel):
     @classmethod
     def clean_pattern(cls, value: str) -> str:
         value = value.strip()
-        if any(character in value for character in "/\\[]") or ".." in value:
-            raise ValueError("Use letters, numbers, * and ? only, without folders.")
-        if value and value.strip("*?. ") == "":
-            raise ValueError("A pattern needs at least one letter or number.")
+        if any(character in value for character in "/\\") or ".." in value:
+            raise ValueError("Enter a file name, without folders.")
         return value
+
+    @model_validator(mode="after")
+    def check_rule(self) -> "SourceCommand":
+        rule = self.file_name_pattern
+        if self.file_name_match == "pattern" and rule:
+            if any(character in rule for character in "[]"):
+                raise ValueError("A pattern can use letters, numbers, * and ? only.")
+            if rule.strip("*?. ") == "":
+                raise ValueError("A pattern needs at least one letter or number.")
+        return self
 
 
 class UnresolvedReference(BaseModel):
@@ -65,6 +74,7 @@ class DirectorySourceView(BaseModel):
     max_drop_percent: int
     retention_days: int
     file_name_pattern: str = ""
+    file_name_match: str = "pattern"
     column_mapping: dict[str, str] | None
     sftp_enabled: bool
     sftp_host: str
