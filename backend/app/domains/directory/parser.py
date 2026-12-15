@@ -150,18 +150,29 @@ def clean_id(value: object) -> str | None:
     return text.upper() or None
 
 
-def name_matches(file_name: str, pattern: str | None) -> bool:
-    """Whether a file name fits a source's file-name pattern (``*`` and ``?``, any case).
+FILE_NAME_MATCHES = ("pattern", "exact")
 
-    An empty pattern accepts every name. A pattern without an extension also matches the name
-    without its extension, so ``HR_Master`` accepts ``HR_Master.xlsx``.
+
+def name_matches(file_name: str, rule: str | None, match: str = "pattern") -> bool:
+    """Whether a file name fits a source's file-name rule, ignoring case.
+
+    ``match`` is ``pattern`` (``*`` and ``?`` are wildcards) or ``exact`` (the name itself,
+    taken literally). An empty rule accepts every name. A rule without an extension also
+    matches the name without its extension, so ``HR_Master`` accepts ``HR_Master.xlsx``.
     """
-    pattern = (pattern or "").strip().casefold()
-    if not pattern:
+    rule = (rule or "").strip().casefold()
+    if not rule:
         return True
     name = file_name.rsplit("/", 1)[-1].casefold()
     stem = name.rsplit(".", 1)[0] if "." in name else name
-    return fnmatch.fnmatchcase(name, pattern) or fnmatch.fnmatchcase(stem, pattern)
+    if match == "exact":
+        return rule in (name, stem)
+    return fnmatch.fnmatchcase(name, rule) or fnmatch.fnmatchcase(stem, rule)
+
+
+def describe_rule(rule: str, match: str = "pattern") -> str:
+    """``file name HR.xlsx`` or ``file name pattern HR_*``, for messages."""
+    return f"file name {rule}" if match == "exact" else f"file name pattern {rule}"
 
 
 def header_fingerprint(headers: list[str]) -> str:

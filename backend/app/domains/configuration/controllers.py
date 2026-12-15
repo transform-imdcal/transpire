@@ -15,6 +15,7 @@ from app.domains.configuration.models import (
     WorkflowVersion,
     WorkflowVersionStatus,
 )
+from app.domains.configuration.org import merged_into
 from app.domains.configuration.pillar_categories import COST_PILLAR, PILLAR_CATEGORIES, PILLARS
 from app.domains.configuration.repositories import SQLAlchemyConfigurationRepository
 from app.domains.configuration.schemas import (
@@ -35,6 +36,7 @@ from app.domains.configuration.schemas import (
     WorkflowVersionSummary,
     WorkflowVersionUpdate,
 )
+from app.domains.configuration.site_groups import SiteGroupError, check_hr_names
 from app.domains.configuration.urs_templates import URS_TEMPLATE_CATALOG
 from app.domains.ideas.reference import default_short_code
 from app.domains.ideas.route_flow import flow_paths
@@ -178,6 +180,7 @@ def _item_summary(
         is_active=item.is_active,
         sort_order=item.sort_order,
         guidance=item.guidance,
+        hr_names=list(item.hr_names or []),
     )
 
 
@@ -214,6 +217,15 @@ async def _validated_department_sites(
         if site is None or site.kind != "site" or not site.is_active:
             raise ConfigurationConflictError("Select active sites only.")
     return unique_site_ids
+
+
+async def _check_site_hr_names(
+    session: AsyncSession, tenant_id: uuid.UUID, site_id: uuid.UUID | None, names: list[str]
+) -> None:
+    try:
+        await check_hr_names(session, tenant_id, site_id, names)
+    except SiteGroupError as error:
+        raise ConfigurationConflictError(str(error)) from error
 
 
 async def _site_short_codes(
@@ -262,7 +274,10 @@ async def create_item(
         elif command.parent_id is not None and kind != "department":
             raise ConfigurationConflictError("This configuration type cannot have a parent.")
         short_code = None
+        if command.hr_names and kind != "site":
+            raise ConfigurationConflictError("HR locations are only for sites.")
         if kind == "site":
+            await _check_site_hr_names(session, tenant_id, None, command.hr_names)
             taken = await _site_short_codes(session, tenant_id)
             if command.short_code and command.short_code in taken:
                 raise ConfigurationConflictError(
@@ -286,6 +301,7 @@ async def create_item(
                 if kind == "category"
                 else command.guidance
             ),
+            hr_names=command.hr_names if kind == "site" else [],
         )
         if kind == "category" and item.guidance.get("pillar") not in PILLARS:
             raise ConfigurationConflictError("Choose Safety, Quality, Delivery, Cost or People.")
@@ -312,7 +328,21 @@ async def update_item(
             session, tenant_id, item_id
         ):
             raise ConfigurationConflictError("Deactivate dependent records first.")
+        if command.is_active and merged_into(item):
+            raise ConfigurationConflictError(
+                f"{item.name} was grouped into "
+                f"{item.guidance.get('merged_into_name') or 'another site'}. Its people and "
+                "ideas moved there, so it cannot be reactivated."
+            )
         values = command.model_dump(exclude_unset=True)
+        hr_names = values.pop("hr_names", None)
+        if hr_names is not None:
+            if kind != "site":
+                raise ConfigurationConflictError("HR locations are only for sites.")
+            if merged_into(item) and hr_names:
+                raise ConfigurationConflictError("A grouped site takes no HR locations.")
+            await _check_site_hr_names(session, tenant_id, item.id, hr_names)
+            item.hr_names = hr_names
         site_ids = values.pop("site_ids", None)
         applies_to_all_sites = values.pop("applies_to_all_sites", None)
         if kind == "department" and (site_ids is not None or applies_to_all_sites is not None):

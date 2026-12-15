@@ -27,6 +27,33 @@ def _check_short_code(value: str | None) -> str | None:
     return value
 
 
+MAX_HR_NAMES = 100
+
+
+def _check_hr_names(values: list[str] | None) -> list[str] | None:
+    """Sites' HR locations: exact texts or patterns with * and ?, unique ignoring case."""
+    if values is None:
+        return values
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        name = " ".join(str(value).split())
+        if not name:
+            continue
+        if len(name) > 160:
+            raise ValueError("An HR location is at most 160 characters.")
+        if "[" in name or "]" in name:
+            raise ValueError("HR locations can use * and ? as wildcards, but not [ or ].")
+        if ("*" in name or "?" in name) and not re.search(r"[0-9A-Za-z]", name):
+            raise ValueError("A pattern needs at least one letter or number, like neou_*.")
+        if name.casefold() not in seen:
+            seen.add(name.casefold())
+            cleaned.append(name)
+    if len(cleaned) > MAX_HR_NAMES:
+        raise ValueError(f"A site can have at most {MAX_HR_NAMES} HR locations.")
+    return cleaned
+
+
 class ConfigurationItemCreate(BaseModel):
     code: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
     name: str = Field(min_length=2, max_length=160)
@@ -37,9 +64,12 @@ class ConfigurationItemCreate(BaseModel):
     guidance: dict[str, str] = Field(default_factory=dict)
     # Sites only: the code in idea references. Left out, one is made from the name.
     short_code: str | None = None
+    # Sites only: HR locations that place people here, exact or patterns such as neou_*.
+    hr_names: list[str] = Field(default_factory=list, max_length=MAX_HR_NAMES * 2)
 
     _guidance = field_validator("guidance")(_check_guidance)
     _short_code = field_validator("short_code")(_check_short_code)
+    _hr_names = field_validator("hr_names")(_check_hr_names)
 
 
 class ConfigurationItemUpdate(BaseModel):
@@ -50,9 +80,11 @@ class ConfigurationItemUpdate(BaseModel):
     site_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
     applies_to_all_sites: bool | None = None
     short_code: str | None = None
+    hr_names: list[str] | None = Field(default=None, max_length=MAX_HR_NAMES * 2)
 
     _guidance = field_validator("guidance")(_check_guidance)
     _short_code = field_validator("short_code")(_check_short_code)
+    _hr_names = field_validator("hr_names")(_check_hr_names)
 
 
 class ConfigurationItemSummary(BaseModel):
@@ -67,6 +99,35 @@ class ConfigurationItemSummary(BaseModel):
     is_active: bool
     sort_order: int
     guidance: dict[str, object]
+    hr_names: list[str] = Field(default_factory=list)
+
+
+class SiteGroupCommand(BaseModel):
+    """Sites to fold into the target site: their people, ideas and HR locations move to it."""
+
+    site_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+
+
+class SiteGroupSource(BaseModel):
+    id: uuid.UUID
+    name: str
+    code: str
+    people: int
+    ideas: int
+    charters: int
+
+
+class SiteGroupResult(BaseModel):
+    target_id: uuid.UUID
+    target_name: str
+    applied: bool
+    sources: list[SiteGroupSource]
+    people: int
+    ideas: int
+    charters: int
+    department_links: int
+    workflow_versions: int
+    hr_names_added: list[str]
 
 
 StageSource = Literal["dynamic", "group", "person"]

@@ -130,6 +130,7 @@ class JoinRequestRecord(BaseModel):
     idea_title: str
     requester_name: str
     requester_email: str
+    requester_user_id: uuid.UUID | None = None
     message: str
     status: str
     created_at: datetime
@@ -203,6 +204,8 @@ class IdeaSummaryRecord(IdeaBankEntry):
     decided_by: str | None = None
     # The approval stage that made the final decision, printed around the seal.
     decided_stage: str | None = None
+    # The submitter's user id, for linking their name; null when the contributor is hidden.
+    submitter_user_id: uuid.UUID | None = None
     # "success" once the project closes as a success: the page shows a COMPLETED ribbon.
     project_status: str | None = None
 
@@ -298,6 +301,7 @@ class ApprovalStageRecord(BaseModel):
     stage_name: str
     assignee_name: str | None
     assignee_email: str | None
+    assignee_user_id: uuid.UUID | None = None
     sequence: int = 0
     completion: str = "all"
     resolution_note: str | None = None
@@ -458,6 +462,7 @@ class IdeaDetailRecord(BaseModel):
     title: str
     submitter_name: str
     submitter_email: str
+    submitter_user_id: uuid.UUID | None = None
     submitted_at: datetime | None
     updated_at: datetime
     site_id: uuid.UUID | None
@@ -557,6 +562,7 @@ class ApprovalWorkItem(BaseModel):
     stage_id: uuid.UUID
     stage_name: str
     submitted_by: str
+    submitted_by_user_id: uuid.UUID | None = None
     submitted_at: datetime | None
     due_at: datetime | None
 

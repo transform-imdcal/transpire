@@ -16,9 +16,15 @@ import { useAdminSession } from "@/lib/use-admin-session";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
 import shared from "../admin.module.css";
 import styles from "@/components/admin/admin-register.module.css";
+import { GroupSitesSection, HrNamesField, groupedInto } from "./site-grouping";
 
 export type Kind = "site" | "department" | "category" | "subcategory" | "capex_subtype";
-export type Item = { id: string; kind: Kind; code: string; short_code?: string | null; name: string; parent_id: string | null; site_ids: string[]; applies_to_all_sites: boolean; is_active: boolean; sort_order: number; guidance?: Record<string, unknown> };
+export type Item = { id: string; kind: Kind; code: string; short_code?: string | null; name: string; parent_id: string | null; site_ids: string[]; applies_to_all_sites: boolean; is_active: boolean; sort_order: number; guidance?: Record<string, unknown>; hr_names?: string[] };
+/** "neou_1300, neou_* +3": the HR locations a site takes beyond its own name. */
+const hrSummary = (item: Item) => {
+  const names = (item.hr_names ?? []).filter((name) => name.toLocaleLowerCase() !== item.name.toLocaleLowerCase());
+  return names.length ? `HR: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` +${names.length - 3}` : ""}` : "";
+};
 const pillarOf = (item: Item) => String(item.guidance?.pillar ?? "cost");
 const pillarLabel = (value: string) => pillarOptions.find((option) => option.value === value)?.label ?? value;
 /** Prompts shown to contributors when they pick a subcategory; each one optional. */
@@ -86,6 +92,7 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
       await Promise.all(kinds.map(async (entry, index) => { if (responses[index].ok) next[entry] = await responses[index].json() as Item[]; }));
       setRegisters(next);
       if (responses.some((response) => !response.ok)) setError(`Some ${lc(labels[kind].plural)} could not be loaded. Retry in a moment.`);
+      return next;
     } catch { setError("TRANSPIRE could not reach the configuration service. Check the connection, then retry."); }
     finally { setLoaded(true); }
   }, [config.related, kind, router]);
@@ -145,7 +152,7 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
     const scope = target === "department" ? { site_ids: data.getAll("site_ids"), applies_to_all_sites: data.get("applies_to_all_sites") === "true" }
       : target === "category" ? { guidance: { pillar: String(data.get("pillar") ?? "cost") } }
       : target === "subcategory" ? { guidance: prompts }
-      : target === "site" ? { short_code: String(data.get("short_code") ?? "").trim().toUpperCase() || (existing ? undefined : null) }
+      : target === "site" ? { short_code: String(data.get("short_code") ?? "").trim().toUpperCase() || (existing ? undefined : null), hr_names: data.getAll("hr_names").map(String) }
       : {};
     setBusy("save"); flash("");
     try {
@@ -153,6 +160,14 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
         ? await apiRequest(`/admin/configuration/master-data/${target}/${existing.id}`, { method: "PATCH", body: JSON.stringify({ name: data.get("name"), ...scope }) })
         : await apiRequest(`/admin/configuration/master-data/${target}`, { method: "POST", body: JSON.stringify({ name: data.get("name"), code: data.get("code"), parent_id: parentId ?? null, site_ids: [], applies_to_all_sites: false, ...scope }) });
       if (!response.ok) return flash(await errorDetail(response, `${labels[target].singular} could not be saved.`), true);
+      if (target === "site" && !existing) {
+        // Straight on to its HR locations and grouping, the usual next step for a new site.
+        const created = await response.json() as Item;
+        flash(`${created.name} added. Add its HR locations or group existing sites into it.`);
+        await load();
+        setEditor({ mode: "edit", item: created });
+        return;
+      }
       flash(`${labels[target].singular} ${existing ? "updated" : "added"}.`);
       if (target === kind) setEditor(null); else if (existing) setEditingChild(null); else form.reset();
       await load();
@@ -219,18 +234,19 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
           </tr></thead>
           <tbody>{visible.map((item) => <tr key={item.id} data-inactive={!item.is_active} data-selected={selectable && selected.has(item.id)}>
             {selectable ? <td className={styles.check}><input type="checkbox" aria-label={`Select ${item.name}`} checked={selected.has(item.id)} onChange={() => toggleOne(item.id)} /></td> : null}
-            <td><strong>{item.name}</strong>{item.guidance?.source === "hr" ? <> <span className={styles.code} title={`From the HR directory${item.guidance.hr_name && item.guidance.hr_name !== item.name ? `: ${String(item.guidance.hr_name)}` : ""}`}>HR</span></> : null}</td>
+            <td><strong>{item.name}</strong>{item.guidance?.source === "hr" ? <> <span className={styles.code} title={`From the HR directory${item.guidance.hr_name && item.guidance.hr_name !== item.name ? `: ${String(item.guidance.hr_name)}` : ""}`}>HR</span></> : null}
+              {kind === "site" && hrSummary(item) ? <small className={styles.hrSummary}>{hrSummary(item)}</small> : null}</td>
             <td><span className={styles.code}>{item.code}</span></td>
             {kind === "site" ? <td><span className={styles.code}>{item.short_code ?? "—"}</span></td> : null}
             {kind === "site" ? <td className={styles.numeric}>{departmentsAtSite(item)}</td> : null}
             {kind === "department" ? <td className={styles.scope}>{scopeLabel(item)}</td> : null}
             {kind === "category" && !pillarFilter ? <td>{pillarLabel(pillarOf(item))}</td> : null}
             {kind === "category" ? <td className={styles.numeric}>{children(item).filter((child) => child.is_active).length}</td> : null}
-            <td>{item.is_active ? <StatusPill tone="success">Active</StatusPill> : <StatusPill>Inactive</StatusPill>}</td>
+            <td>{item.is_active ? <StatusPill tone="success">Active</StatusPill> : groupedInto(item) ? <StatusPill>Grouped into {groupedInto(item)}</StatusPill> : <StatusPill>Inactive</StatusPill>}</td>
             <td><div className={styles.actions}>
               {kind === "category" ? <button type="button" onClick={() => setEditor({ mode: "children", item })}>Subcategories</button> : null}
-              <button type="button" onClick={() => setEditor({ mode: "edit", item })}><Pencil size={14} aria-hidden="true" />Edit</button>
-              {item.is_active
+              {groupedInto(item) ? null : <button type="button" onClick={() => setEditor({ mode: "edit", item })}><Pencil size={14} aria-hidden="true" />Edit</button>}
+              {groupedInto(item) ? null : item.is_active
                 ? <button type="button" data-tone="danger" disabled={busy !== ""} onClick={() => setDeactivating(item)}><Power size={14} aria-hidden="true" />Deactivate</button>
                 : <button type="button" disabled={busy !== ""} onClick={() => void setActive(item, true)}><Power size={14} aria-hidden="true" />Reactivate</button>}
             </div></td>
@@ -245,8 +261,15 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
       title={editor?.mode === "edit" ? `Edit ${editor.item.name}` : `Add ${lc(singular)}`}
       description={editor?.mode === "edit" ? "The code stays fixed so existing ideas and reports keep matching." : "Codes are permanent identifiers used in reports and exports."}>
       {editor?.mode === "create" || editor?.mode === "edit"
-        ? <RecordForm key={editor.mode === "edit" ? editor.item.id : `new-${pillarFilter}`} kind={kind} item={editor.mode === "edit" ? editor.item : undefined} defaultPillar={pillarFilter || "cost"} sites={sites.filter((site) => site.is_active)} busy={busy === "save"} onCancel={() => setEditor(null)} onSubmit={(event, item) => void save(event, kind, item)} />
-        : null}
+        ? <>
+          <RecordForm key={editor.mode === "edit" ? `${editor.item.id}-${(editor.item.hr_names ?? []).join("|")}` : `new-${pillarFilter}`} kind={kind} item={editor.mode === "edit" ? editor.item : undefined} defaultPillar={pillarFilter || "cost"} sites={sites.filter((site) => site.is_active)} busy={busy === "save"} onCancel={() => setEditor(null)} onSubmit={(event, item) => void save(event, kind, item)} />
+          {kind === "site" && editor.mode === "edit" && editor.item.is_active ? <GroupSitesSection key={editor.item.id} site={editor.item} sites={sites} onDone={async (text, isError) => {
+            flash(text, isError);
+            const next = await load();
+            const fresh = next?.site.find((site) => site.id === editor.item.id);
+            if (fresh) setEditor({ mode: "edit", item: fresh });
+          }} /> : null}
+        </> : null}
     </SidePanel>
 
     <SidePanel open={editor?.mode === "children"} onClose={() => { setEditor(null); setEditingChild(null); }} title={editor?.mode === "children" ? `${editor.item.name} subcategories` : "Subcategories"} description={editor?.mode === "children" ? `${pillarLabel(pillarOf(editor.item))} pillar. Each subcategory carries the prompts contributors see when they pick it.` : undefined}>
@@ -292,6 +315,7 @@ function RecordForm({ kind, item, sites, busy, onSubmit, onCancel, defaultPillar
     {item
       ? <div className={styles.readonly}><span>Code</span><code className={styles.code}>{item.code}</code></div>
       : <div className={shared.field}><label htmlFor={`${kind}-code`}>Code</label><input id={`${kind}-code`} name="code" required minLength={2} pattern="[a-z0-9]+(?:_[a-z0-9]+)*" placeholder="e.g. quality_assurance" /><small>Lowercase letters, numbers and underscores. It cannot be changed later.</small></div>}
+    {kind === "site" ? <HrNamesField id={`site-${item?.id ?? "new"}-hr-name`} initial={item?.hr_names ?? []} /> : null}
     {kind === "site" ? <div className={shared.field}><label htmlFor={`site-${item?.id ?? "new"}-short-code`}>Idea code</label><input id={`site-${item?.id ?? "new"}-short-code`} name="short_code" required={Boolean(item)} minLength={2} maxLength={6} pattern="[A-Za-z0-9]{2,6}" placeholder="e.g. AHD" defaultValue={item?.short_code ?? ""} style={{ textTransform: "uppercase" }} /><small>2 to 6 letters or numbers, used in idea references such as IDEA-FY2627-{item?.short_code || "AHD"}-0001.{item ? " Ideas already raised keep their reference." : " Left blank, one is made from the name."}</small></div> : null}
     {kind === "category" ? <div className={shared.field}><SelectField id={`category-${item?.id ?? "new"}-pillar`} name="pillar" label="SQDCP pillar" value={pillar} onChange={setPillar} options={pillarOptions} /><small>Contributors see this category when they pick the pillar on an idea.</small></div> : null}
     {kind === "subcategory" ? <fieldset className={styles.prompts}>

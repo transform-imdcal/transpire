@@ -14,7 +14,7 @@ import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
 import styles from "./profile.module.css";
 
-type Settings = { email_idea_updates: boolean; email_approval_updates: boolean; email_opt_outs?: string[]; compact_lists: boolean; timezone: string };
+type Settings = { email_idea_updates: boolean; email_approval_updates: boolean; email_opt_outs?: string[]; compact_lists: boolean; show_savings_on_profile?: boolean; timezone: string };
 type EmailChoice = { key: string; group: string; label: string; description: string; can_turn_off: boolean; receiving: boolean };
 const emailGroups: Record<string, string> = { approvals: "Approvals", ideas: "Ideas", projects: "Projects" };
 type Profile = { display_name: string; email: string; tenant_name: string; roles: string[]; settings: Settings; contributions: Array<{ date: string; count: number }>; total_ideas: number; submitted_ideas: number; has_photo: boolean; avatar_updated_at: string | null;
@@ -152,6 +152,7 @@ export function ProfileWorkspace() {
         <SectionCard icon={<BellRing size={17} />} title="Preferences">
           <div className={styles.preferences}>
             <Preference label="Compact list density" description="Show more list rows when this preference is supported." value={draft.settings.compact_lists} onChange={(value) => change({ settings: { ...draft.settings, compact_lists: value } })} />
+            <Preference label="Show my savings on my profile" description="Colleagues who open your profile see this year's savings from your ideas." value={Boolean(draft.settings.show_savings_on_profile)} onChange={(value) => change({ settings: { ...draft.settings, show_savings_on_profile: value } })} />
             <div className={styles.timezone}><SelectField id="profile-timezone" name="timezone" label="Timezone" value={draft.settings.timezone} options={timezones} onChange={(value) => change({ settings: { ...draft.settings, timezone: value } })} /></div>
           </div>
           <div className={styles.actions}><span className={styles.saveState} data-state={saveState} aria-live="polite">{saveState === "saving" ? "Saving…" : saveState === "error" ? "Not saved" : saveState === "saved" ? <><Check size={15} aria-hidden="true" />All changes saved</> : "Changes save automatically"}</span><button className={styles.secondary} type="button" onClick={() => void signOut()} disabled={Boolean(busy)}><LogOut size={16} />{busy === "signout" ? "Signing out" : "Sign out"}</button></div>

@@ -19,7 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.configuration.models import ConfigurationItem, DepartmentSite
-from app.domains.configuration.org import OrgCatalog, load_org_catalog, match_org
+from app.domains.configuration.org import (
+    OrgCatalog,
+    load_org_catalog,
+    match_org,
+    site_matcher,
+)
 from app.domains.directory.models import DirectoryEmployee
 from app.domains.ideas.models import Idea, ProjectCharter
 from app.domains.ideas.reference import default_short_code
@@ -63,7 +68,9 @@ class OrgChanges:
 async def ensure_org_from_directory(session: AsyncSession, tenant_id: uuid.UUID) -> OrgChanges:
     """Create the Sites and Departments that current HR records name and that don't exist yet.
 
-    Items an administrator deactivated are matched but never reactivated or duplicated.
+    Items an administrator deactivated are matched but never reactivated or duplicated. A
+    location that fits a site's HR names or patterns (``neou_*``) goes to that site, so no new
+    site appears for it.
     """
     records = (
         await session.scalars(
@@ -82,18 +89,14 @@ async def ensure_org_from_directory(session: AsyncSession, tenant_id: uuid.UUID)
     ).all()
     codes: dict[str, set[str]] = {"site": set(), "department": set()}
     short_codes = {item.short_code for item in items if item.kind == "site" and item.short_code}
-    sites: dict[str, ConfigurationItem] = {}
+    # An active site wins over an inactive one with the same name.
+    sites = site_matcher(items, active_only=False)
+    by_id = {item.id: item for item in items}
     departments: dict[str, list[ConfigurationItem]] = {}
     for item in items:
         codes[item.kind].add(item.code)
-        names = {_key(item.name), _key(str(item.guidance.get("hr_name") or ""))} - {""}
-        if item.kind == "site":
-            names.add(_key(item.code))
-            for name in names:
-                # An active item wins over an inactive one with the same name.
-                if name not in sites or (item.is_active and not sites[name].is_active):
-                    sites[name] = item
-        else:
+        if item.kind == "department":
+            names = {_key(item.name), _key(str(item.guidance.get("hr_name") or ""))} - {""}
             for name in names:
                 departments.setdefault(name, []).append(item)
     scopes: dict[uuid.UUID, set[uuid.UUID]] = {}
@@ -113,7 +116,8 @@ async def ensure_org_from_directory(session: AsyncSession, tenant_id: uuid.UUID)
         location = _clean(record.location)
         site: ConfigurationItem | None = None
         if location:
-            site = sites.get(_key(location))
+            site_id = sites.match(location)
+            site = by_id.get(site_id) if site_id else None
             if site is None:
                 site = ConfigurationItem(
                     id=uuid.uuid4(),
@@ -126,9 +130,11 @@ async def ensure_org_from_directory(session: AsyncSession, tenant_id: uuid.UUID)
                     applies_to_all_sites=False,
                     sort_order=0,
                     guidance={"source": "hr", "hr_name": location},
+                    hr_names=[location],
                 )
                 session.add(site)
-                sites[_key(location)] = site
+                sites.add(site, (1,))
+                by_id[site.id] = site
                 changes.sites_added.append(site.name)
         department = _clean(record.effective_department)
         if department:

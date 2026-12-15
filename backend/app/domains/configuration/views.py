@@ -27,6 +27,8 @@ from app.domains.configuration.schemas import (
     ConfigurationItemSummary,
     ConfigurationItemUpdate,
     ConfigurationKind,
+    SiteGroupCommand,
+    SiteGroupResult,
     WorkflowAssigneeSummary,
     WorkflowPreviewCommand,
     WorkflowPreviewResult,
@@ -34,6 +36,11 @@ from app.domains.configuration.schemas import (
     WorkflowVersionCreate,
     WorkflowVersionSummary,
     WorkflowVersionUpdate,
+)
+from app.domains.configuration.site_groups import (
+    SiteGroupError,
+    SiteNotFoundError,
+    group_sites,
 )
 from app.domains.identity.dependencies import (
     SessionDependency,
@@ -90,6 +97,31 @@ async def patch_configuration_item(
     except ConfigurationNotFoundError as error:
         raise HTTPException(status_code=404, detail="Configuration item not found.") from error
     except ConfigurationConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/master-data/site/{site_id}/group", response_model=SiteGroupResult)
+async def post_site_group(
+    site_id: uuid.UUID,
+    command: SiteGroupCommand,
+    identity: TenantAdminIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+    mode: Annotated[str, Query(pattern="^(preview|apply)$")] = "preview",
+) -> SiteGroupResult:
+    """Fold other sites into this one: preview what moves, then apply."""
+    try:
+        return await group_sites(
+            tenant_id=tenant.tenant_id,
+            target_id=site_id,
+            site_ids=command.site_ids,
+            actor=identity,
+            apply=mode == "apply",
+            session=session,
+        )
+    except SiteNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Site not found.") from error
+    except SiteGroupError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
 

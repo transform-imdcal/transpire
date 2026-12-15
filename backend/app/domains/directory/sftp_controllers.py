@@ -45,6 +45,7 @@ SOURCE_FIELDS = (
     "encrypted_secret",
     "remote_path",
     "file_name_pattern",
+    "file_name_match",
     "trusted_host_key",
     "presented_host_key",
 )

@@ -7,15 +7,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { DismissibleNotice } from "@/components/ui/dismissible-notice";
 import { IdeaStatusPill } from "@/components/ui/idea-status";
+import { PersonLink } from "@/components/ui/person-link";
 import { SectionCard, StatusPill, SummaryStrip } from "@/components/ui/workspace";
 import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
 import styles from "./notifications.module.css";
 
 type Idea = { id: string; reference: string; title: string; status: string; current_stage: string | null; correction_reason: string | null; updated_at: string };
-type Approval = { idea_id: string; reference: string; title: string; stage_id: string; stage_name: string; submitted_by: string; submitted_at: string | null; due_at: string | null };
-type JoinRequest = { id: string; idea_id: string; idea_reference: string; idea_title: string; requester_name: string; requester_email: string; message: string; created_at: string };
-type EndorsementRequest = { id: string; idea_id: string; idea_reference: string; idea_title: string; owner_name: string; message: string; requested_at: string };
+type Approval = { idea_id: string; reference: string; title: string; stage_id: string; stage_name: string; submitted_by: string; submitted_by_user_id?: string | null; submitted_at: string | null; due_at: string | null };
+type JoinRequest = { id: string; idea_id: string; idea_reference: string; idea_title: string; requester_name: string; requester_email: string; requester_user_id?: string | null; message: string; created_at: string };
+type EndorsementRequest = { id: string; idea_id: string; idea_reference: string; idea_title: string; owner_name: string; owner_user_id?: string | null; message: string; requested_at: string };
 type Summary = { ideas: Idea[]; approval_items: Approval[]; join_requests?: JoinRequest[]; endorsement_requests?: EndorsementRequest[] };
 
 export function NotificationsWorkspace() {
@@ -81,11 +82,11 @@ export function NotificationsWorkspace() {
       { icon: <RotateCcw size={18} />, value: corrections, label: "Needs correction", href: "#in-approval", note: corrections ? "Returned to you to edit" : "None waiting on you", tone: corrections ? "warning" : undefined },
     ]} />
     <SectionCard id="assigned" icon={<ClipboardCheck size={17} />} title="Assigned to you" meta={`${approvalItems.length} pending`} flush>
-      {approvalItems.length ? <div className={styles.tableWrap}><table><thead><tr><th>Idea</th><th>Your stage</th><th>Submitted by</th><th>Due</th><th><span className={styles.srOnly}>Action</span></th></tr></thead><tbody>{approvalItems.map((item) => <tr key={item.stage_id}><td data-label="Idea"><span className={styles.reference}>{item.reference}</span><Link className={styles.ideaLink} href={`/ideas/${item.idea_id}#approval`}>{item.title}</Link></td><td data-label="Your stage">{item.stage_name}</td><td data-label="Submitted by"><span>{item.submitted_by}</span>{item.submitted_at ? <small>{formatDate(item.submitted_at)}</small> : null}</td><td data-label="Due"><DuePill due={item.due_at} now={now} /></td><td><Link className={styles.review} href={`/ideas/${item.idea_id}#approval`} aria-label={`Review ${item.reference}`}>Review<ArrowRight size={15} /></Link></td></tr>)}</tbody></table></div> : <Empty icon={<CheckCircle2 size={18} />} title="Nothing is waiting for your decision." />}
+      {approvalItems.length ? <div className={styles.tableWrap}><table><thead><tr><th>Idea</th><th>Your stage</th><th>Submitted by</th><th>Due</th><th><span className={styles.srOnly}>Action</span></th></tr></thead><tbody>{approvalItems.map((item) => <tr key={item.stage_id}><td data-label="Idea"><span className={styles.reference}>{item.reference}</span><Link className={styles.ideaLink} href={`/ideas/${item.idea_id}#approval`}>{item.title}</Link></td><td data-label="Your stage">{item.stage_name}</td><td data-label="Submitted by"><span><PersonLink userId={item.submitted_by_user_id}>{item.submitted_by}</PersonLink></span>{item.submitted_at ? <small>{formatDate(item.submitted_at)}</small> : null}</td><td data-label="Due"><DuePill due={item.due_at} now={now} /></td><td><Link className={styles.review} href={`/ideas/${item.idea_id}#approval`} aria-label={`Review ${item.reference}`}>Review<ArrowRight size={15} /></Link></td></tr>)}</tbody></table></div> : <Empty icon={<CheckCircle2 size={18} />} title="Nothing is waiting for your decision." />}
     </SectionCard>
     {summary.join_requests?.length ? <SectionCard id="join-requests" icon={<Users size={17} />} title="Requests to join your ideas" meta={`${summary.join_requests.length} waiting`} flush>
       <ul className={styles.joinList}>{summary.join_requests.map((request) => <li key={request.id}>
-        <div><strong>{request.requester_name}</strong> wants to help with <Link className={styles.ideaLink} href={`/ideas/${request.idea_id}`}>{request.idea_title}</Link><small>{request.idea_reference} · {request.requester_email}</small>{request.message ? <p>&ldquo;{request.message}&rdquo;</p> : null}</div>
+        <div><strong><PersonLink userId={request.requester_user_id}>{request.requester_name}</PersonLink></strong> wants to help with <Link className={styles.ideaLink} href={`/ideas/${request.idea_id}`}>{request.idea_title}</Link><small>{request.idea_reference} · {request.requester_email}</small>{request.message ? <p>&ldquo;{request.message}&rdquo;</p> : null}</div>
         <div className={styles.joinActions}>
           <button type="button" className={styles.review} disabled={Boolean(answering)} onClick={() => void answer(request, "accept")}><Check size={15} aria-hidden="true" />Add to team</button>
           <button type="button" className={styles.rowLink} disabled={Boolean(answering)} onClick={() => void answer(request, "decline")}><X size={15} aria-hidden="true" />Decline</button>
@@ -94,7 +95,7 @@ export function NotificationsWorkspace() {
     </SectionCard> : null}
     {summary.endorsement_requests?.length ? <SectionCard id="endorsements" icon={<HandHeart size={17} />} title="Endorsements asked of you" meta={`${summary.endorsement_requests.length} waiting`} flush>
       <ul className={styles.joinList}>{summary.endorsement_requests.map((request) => <li key={request.id}>
-        <div><strong>{request.owner_name}</strong> asked you to endorse <Link className={styles.ideaLink} href={`/ideas/${request.idea_id}`}>{request.idea_title}</Link><small>{request.idea_reference} · asked {formatDate(request.requested_at)}</small>{request.message ? <q>{request.message}</q> : null}</div>
+        <div><strong><PersonLink userId={request.owner_user_id}>{request.owner_name}</PersonLink></strong> asked you to endorse <Link className={styles.ideaLink} href={`/ideas/${request.idea_id}`}>{request.idea_title}</Link><small>{request.idea_reference} · asked {formatDate(request.requested_at)}</small>{request.message ? <q>{request.message}</q> : null}</div>
         <div className={styles.joinActions}>
           <button type="button" className={styles.review} disabled={Boolean(answering)} onClick={() => void endorse(request)}><Check size={15} aria-hidden="true" />Endorse</button>
           <Link className={styles.rowLink} href={`/ideas/${request.idea_id}`}>Read, comment or decline<ArrowRight size={15} aria-hidden="true" /></Link>

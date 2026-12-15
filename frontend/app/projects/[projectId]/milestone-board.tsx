@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, CalendarRange, Check, ClipboardList, List, Plus, Tr
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { OwnerPicker } from "@/components/ui/owner-picker";
+import { PersonLink } from "@/components/ui/person-link";
 import { apiRequest } from "@/lib/api";
 import styles from "./milestone-board.module.css";
 
@@ -245,7 +246,7 @@ function MilestoneModal({ milestone, project, editable, busy, saveState, error, 
         <ul className={styles.tasks}>
           {milestone.actions.map((task) => <li key={task.id} data-done={task.status === "complete"}>
             <label><input type="checkbox" checked={task.status === "complete"} disabled={!editable || busy} onChange={(event) => void onSend("PATCH", `/milestones/${milestone.id}/tasks/${task.id}`, { status: event.target.checked ? "complete" : "not_started" })} /><span>{task.title}</span></label>
-            {task.owner_name || task.due_date ? <small>{[task.owner_name, task.due_date ? `due ${formatDate(task.due_date)}` : ""].filter(Boolean).join(" · ")}</small> : null}
+            {task.owner_name || task.due_date ? <small>{task.owner_name ? <PersonLink userId={task.owner_user_id}>{task.owner_name}</PersonLink> : null}{task.owner_name && task.due_date ? " · " : null}{task.due_date ? `due ${formatDate(task.due_date)}` : null}</small> : null}
             {editable ? <button type="button" aria-label={`Delete task ${task.title}`} disabled={busy} onClick={() => void onSend("DELETE", `/milestones/${milestone.id}/tasks/${task.id}`)}><X size={14} /></button> : null}
           </li>)}
         </ul>

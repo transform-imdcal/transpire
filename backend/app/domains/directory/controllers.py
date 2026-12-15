@@ -59,6 +59,7 @@ def source_view(
         max_drop_percent=source.max_drop_percent,
         retention_days=source.retention_days,
         file_name_pattern=source.file_name_pattern or "",
+        file_name_match=source.file_name_match or "pattern",
         column_mapping=source.column_mapping,
         sftp_enabled=source.enabled,
         sftp_host=source.host,

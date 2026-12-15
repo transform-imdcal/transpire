@@ -259,6 +259,27 @@ async def test_parent_and_subsidiary_sources_stay_apart() -> None:
         assert runs[0].report["name_mismatch"] is True
         assert not stray.exists() and any((folder / "rejected").glob("*-parent-9.csv"))
 
+        # An exact file name: only that name is accepted.
+        exact = await owner.put(
+            f"{directory}/sources/{subsidiary['id']}",
+            json={
+                "name": "DU subsidiary",
+                "allowed_email_domains": ["du.example.com", "example.com"],
+                "file_name_pattern": "DU_Master.csv",
+                "file_name_match": "exact",
+            },
+            headers=h,
+        )
+        assert exact.json()["file_name_match"] == "exact", exact.text
+        for name, fits in (("du_master.csv", True), ("DU_Master_old.csv", False)):
+            checked = await owner.post(
+                f"{directory}/upload",
+                params={"file_name": name, "mode": "preview", "source_id": subsidiary["id"]},
+                content=clash,
+                headers=h,
+            )
+            assert ("name_warning" not in checked.json()["report"]) is fits, checked.text
+
         # Departments: the parent's come from its HR file, never custom.
         choices = (await owner.get(f"{directory}/sources/{primary['id']}/departments")).json()
         assert choices["origin"] == "hr" and choices["choices"] == ["QA", "Scale-up"]

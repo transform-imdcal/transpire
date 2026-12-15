@@ -51,6 +51,7 @@ from app.domains.directory.parser import (
     ColumnsChangedError,
     EmployeeRow,
     ReportFormatError,
+    describe_rule,
     name_matches,
     parse_report,
 )
@@ -405,7 +406,7 @@ async def run_directory_sync(
     newer reports that were passed over for this one (SFTP takes only the newest); the run's
     report lists them.
 
-    A file whose name does not fit the source's pattern is rejected when it arrives by inbox
+    A file whose name does not fit the source's file-name rule is rejected when it arrives by inbox
     or SFTP. An upload is the administrator's own choice, so it only carries a warning.
     """
     now = datetime.now(UTC)
@@ -416,10 +417,10 @@ async def run_directory_sync(
             text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"directory:{tenant_id}"}
         )
         feed = await get_source(session, tenant_id, source_id, lock=True)
-        pattern = (feed.file_name_pattern or "").strip()
-        name_fits = name_matches(file_name, pattern)
+        rule = describe_rule((feed.file_name_pattern or "").strip(), feed.file_name_match)
+        name_fits = name_matches(file_name, feed.file_name_pattern, feed.file_name_match)
         name_warning = (
-            f"{file_name} does not match the file name pattern of {feed.name} ({pattern}). "
+            f"{file_name} does not match the {rule} of {feed.name}. "
             "Check that this is the right source."
         )
 
@@ -450,8 +451,8 @@ async def run_directory_sync(
                 "rejected",
                 {},
                 {
-                    "message": f"{file_name} does not match the file name pattern of "
-                    f"{feed.name} ({pattern}), so it was not applied.",
+                    "message": f"{file_name} does not match the {rule} of {feed.name}, "
+                    "so it was not applied.",
                     "name_mismatch": True,
                 },
             )

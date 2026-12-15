@@ -109,6 +109,13 @@ def test_file_name_pattern_matching() -> None:
     assert not name_matches("CGAM_staff.xlsx", "Dishman_HR_*")
     assert not name_matches("HR_Master_old.xlsx", "HR_Master")
 
+    # Exact names are taken literally: wildcards are ordinary characters.
+    assert name_matches("HR_Master.xlsx", "hr_master.xlsx", "exact")
+    assert name_matches("HR_Master.csv", "HR_Master", "exact")
+    assert not name_matches("HR_Master_2.xlsx", "HR_Master*", "exact")
+    assert not name_matches("HR_Master_old.xlsx", "HR_Master", "exact")
+    assert name_matches("anything.csv", "", "exact")
+
 
 def test_file_name_pattern_validation() -> None:
     import pytest
@@ -120,3 +127,10 @@ def test_file_name_pattern_validation() -> None:
     for bad in ("../x", "folder/x*", "*", "*.*", "[ab]*"):
         with pytest.raises(ValidationError):
             SourceCommand(name="DU", file_name_pattern=bad)
+    exact = SourceCommand(name="DU", file_name_pattern="HR [v2].xlsx", file_name_match="exact")
+    assert exact.file_name_match == "exact"
+    for bad_exact in ("../HR.xlsx", "hr/HR.xlsx"):
+        with pytest.raises(ValidationError):
+            SourceCommand(name="DU", file_name_pattern=bad_exact, file_name_match="exact")
+    with pytest.raises(ValidationError):
+        SourceCommand(name="DU", file_name_match="regex")

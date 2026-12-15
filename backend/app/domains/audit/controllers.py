@@ -98,6 +98,7 @@ async def list_audit_events(
                     details=event.details,
                     actor_name=actor_user.display_name if actor_user else None,
                     actor_email=actor_user.email if actor_user else None,
+                    actor_user_id=actor_user.id if actor_user else None,
                     subject_name=subject_user.display_name if subject_user else None,
                     created_at=event.created_at,
                 )

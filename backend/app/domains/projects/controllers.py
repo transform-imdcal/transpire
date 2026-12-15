@@ -597,6 +597,7 @@ async def get_project_workspace(
             team=[
                 ProjectTeamMemberRecord(
                     id=member.id,
+                    user_id=member.user_id,
                     name=member.name_snapshot,
                     email=member.email_snapshot,
                     status=member.status,

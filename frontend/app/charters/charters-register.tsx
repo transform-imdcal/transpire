@@ -5,6 +5,7 @@ import { TenantLink as Link } from "@/components/app/tenant-link";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { PersonLink } from "@/components/ui/person-link";
 import { RegisterToolbar } from "@/components/ui/register-toolbar";
 import { SelectField } from "@/components/ui/select-field";
 import { SectionCard, StatusPill } from "@/components/ui/workspace";
@@ -25,6 +26,9 @@ type Charter = {
   leader_name: string | null;
   sponsor_name: string | null;
   owner_name: string;
+  leader_user_id?: string | null;
+  sponsor_user_id?: string | null;
+  owner_user_id?: string | null;
   site: string | null;
   department: string | null;
   target_completion_date: string | null;
@@ -173,9 +177,9 @@ export function ChartersRegister() {
                       </td>
                       <td data-label="People">
                         <div className={styles.people}>
-                          <strong>{row.leader_name ? `Lead: ${row.leader_name}` : "Lead not named"}</strong>
-                          <small>{row.sponsor_name ? `Sponsor: ${row.sponsor_name}` : "Sponsor not named"}</small>
-                          <small>{row.team_size ? `${row.team_size} in the team` : "No team yet"} · Owner {row.owner_name}</small>
+                          <strong>{row.leader_name ? <>Lead: <PersonLink userId={row.leader_user_id}>{row.leader_name}</PersonLink></> : "Lead not named"}</strong>
+                          <small>{row.sponsor_name ? <>Sponsor: <PersonLink userId={row.sponsor_user_id}>{row.sponsor_name}</PersonLink></> : "Sponsor not named"}</small>
+                          <small>{row.team_size ? `${row.team_size} in the team` : "No team yet"} · Owner <PersonLink userId={row.owner_user_id}>{row.owner_name}</PersonLink></small>
                         </div>
                       </td>
                       <td data-label="Location">

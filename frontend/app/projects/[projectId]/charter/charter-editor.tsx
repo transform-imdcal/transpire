@@ -6,6 +6,7 @@ import { AdminShell } from "@/components/admin/admin-shell";
 import { TenantLink as Link } from "@/components/app/tenant-link";
 import { DismissibleNotice } from "@/components/ui/dismissible-notice";
 import { initials } from "@/components/ui/people";
+import { PersonLink } from "@/components/ui/person-link";
 import { SelectField } from "@/components/ui/select-field";
 import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
@@ -155,7 +156,7 @@ export function CharterEditor({ projectId, embedded = false, onOpenDelivery }: {
       ? <section className={styles.banner} data-tone="done"><div><strong>Charter submitted and locked</strong><p>It&apos;s baseline v1 for delivery. Plan milestones and track progress in the project.</p></div>{embedded && onOpenDelivery ? <button type="button" className={styles.bannerLink} onClick={onOpenDelivery}>Go to delivery<ArrowRight size={16} aria-hidden="true" /></button> : <Link href={`/projects/${workspace.project_id}`}>Open project<ArrowRight size={16} aria-hidden="true" /></Link>}</section>
       : embedded ? null : editable
         ? <section className={styles.banner}><div><strong>Next step: complete the charter</strong><p>Most of it comes from the approved idea. Add the people and scope, then submit.</p></div></section>
-        : <section className={styles.banner} data-tone="info"><div><strong>Charter in progress</strong><p>{idea.submitter_name} is completing this charter. You can read it as it takes shape.</p></div></section>}
+        : <section className={styles.banner} data-tone="info"><div><strong>Charter in progress</strong><p><PersonLink userId={idea.submitter_user_id}>{idea.submitter_name}</PersonLink> is completing this charter. You can read it as it takes shape.</p></div></section>}
 
     {editable ? <nav aria-label="Charter steps"><ol className={styles.steps}>
       {steps.map((item, index) => {

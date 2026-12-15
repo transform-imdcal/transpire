@@ -56,6 +56,7 @@ class TenantResolutionMiddleware(BaseHTTPMiddleware):
                 "ideas",
                 "projects",
                 "profile",
+                "people",
                 "audit",
                 "files",
                 "learning",

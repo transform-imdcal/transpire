@@ -25,7 +25,7 @@ import asyncssh
 from app.core.config import Settings
 from app.core.secrets import decrypt_secret
 from app.domains.directory.models import DirectorySource
-from app.domains.directory.parser import MAX_FILE_BYTES, name_matches
+from app.domains.directory.parser import MAX_FILE_BYTES, describe_rule, name_matches
 
 REPORT_SUFFIXES = (".xlsx", ".csv")
 
@@ -163,8 +163,11 @@ async def _pick_file(
     remote_path: str,
     pattern: str = "",
     applied_mtime: float | None = None,
+    match: str = "pattern",
 ) -> PickedFile:
     """The newest report in the folder whose name fits ``pattern`` (or the named file).
+
+    ``match`` says whether ``pattern`` is a wildcard pattern or an exact file name.
 
     Each HR report is a full list of employees, so only the newest is applied. Matching
     reports newer than ``applied_mtime`` (the last applied file) that lose to it are named in
@@ -186,10 +189,10 @@ async def _pick_file(
         ]
         if not reports:
             raise SftpError(f"No .xlsx or .csv report was found in {path}.")
-        candidates = [entry for entry in reports if name_matches(entry.filename, pattern)]
+        candidates = [entry for entry in reports if name_matches(entry.filename, pattern, match)]
         if not candidates:
             raise SftpError(
-                f"No report in {path} matches the file name pattern {pattern} "
+                f"No report in {path} matches the {describe_rule(pattern, match)} "
                 f"({len(reports)} other report(s) found)."
             )
         candidates.sort(key=lambda entry: entry.attrs.mtime or 0, reverse=True)
@@ -207,8 +210,8 @@ async def _pick_file(
         )
     if not path.casefold().endswith(REPORT_SUFFIXES):
         raise SftpError("The path must be a folder or an .xlsx or .csv file.")
-    if not name_matches(path, pattern):
-        raise SftpError(f"{Path(path).name} does not match the file name pattern {pattern}.")
+    if not name_matches(path, pattern, match):
+        raise SftpError(f"{Path(path).name} does not match the {describe_rule(pattern, match)}.")
     return PickedFile(path=path, modified=float(attrs.mtime or 0), size=int(attrs.size or 0))
 
 
@@ -218,7 +221,12 @@ async def test_connection(source: DirectorySource, settings: Settings) -> str:
         await _connect(source, settings) as connection,
         connection.start_sftp_client() as sftp,
     ):
-        picked = await _pick_file(sftp, source.remote_path, source.file_name_pattern or "")
+        picked = await _pick_file(
+            sftp,
+            source.remote_path,
+            source.file_name_pattern or "",
+            match=source.file_name_match or "pattern",
+        )
     stamp = datetime.fromtimestamp(picked.modified, UTC).strftime("%d %b %Y %H:%M UTC")
     return (
         f"Connected. Latest report: {Path(picked.path).name} "
@@ -234,7 +242,11 @@ async def fetch_latest(
         connection.start_sftp_client() as sftp,
     ):
         picked = await _pick_file(
-            sftp, source.remote_path, source.file_name_pattern or "", applied_mtime
+            sftp,
+            source.remote_path,
+            source.file_name_pattern or "",
+            applied_mtime,
+            source.file_name_match or "pattern",
         )
         path = picked.path
         if picked.size > MAX_FILE_BYTES:

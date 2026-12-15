@@ -78,6 +78,7 @@ class EndorsementRequestItem(BaseModel):
     idea_reference: str
     idea_title: str
     owner_name: str
+    owner_user_id: uuid.UUID | None = None
     message: str
     requested_at: datetime
 
@@ -353,7 +354,13 @@ async def pending_endorsement_requests(
     owner = User.__table__.alias("owner")
     rows = (
         await session.execute(
-            select(IdeaEndorsement, Idea.reference, Idea.title, owner.c.display_name)
+            select(
+                IdeaEndorsement,
+                Idea.reference,
+                Idea.title,
+                owner.c.display_name,
+                Idea.submitter_user_id,
+            )
             .join(Idea, Idea.id == IdeaEndorsement.idea_id)
             .join(owner, owner.c.id == Idea.submitter_user_id)
             .where(
@@ -372,10 +379,11 @@ async def pending_endorsement_requests(
             idea_reference=reference,
             idea_title=title,
             owner_name=owner_name,
+            owner_user_id=owner_user_id,
             message=endorsement.message,
             requested_at=endorsement.created_at,
         )
-        for endorsement, reference, title, owner_name in rows
+        for endorsement, reference, title, owner_name, owner_user_id in rows
     ]
 
 

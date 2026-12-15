@@ -4,7 +4,9 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.domains.identity.dependencies import (
     AuthenticatedIdentity,
+    ContributorIdentity,
     SessionDependency,
+    SettingsDependency,
     TenantDependency,
 )
 from app.domains.profiles.controllers import (
@@ -19,10 +21,18 @@ from app.domains.profiles.controllers import (
     save_profile_photo,
     update_profile,
 )
+from app.domains.profiles.public import (
+    PersonNotFoundError,
+    TeamInviteError,
+    invite_to_team,
+    read_public_profile,
+)
 from app.domains.profiles.schemas import (
     ProfilePhotoResult,
     ProfileSummary,
     ProfileUpdateCommand,
+    PublicProfile,
+    TeamInviteCommand,
     TourId,
     TourProgress,
     TourSeenCommand,
@@ -159,3 +169,47 @@ async def put_tour_seen(
     return await mark_tour_seen(
         tenant.tenant_id, identity.user.id, tour_id, command.version, session
     )
+
+
+people_router = APIRouter(prefix="/people", tags=["profile"])
+
+
+@people_router.get("/{user_id}", response_model=PublicProfile)
+async def get_public_profile(
+    user_id: uuid.UUID,
+    identity: AuthenticatedIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> PublicProfile:
+    try:
+        return await read_public_profile(
+            tenant.tenant_id, identity.user.id, identity.roles, user_id, session
+        )
+    except PersonNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Person not found.") from error
+
+
+@people_router.post("/{user_id}/team-invitations", status_code=status.HTTP_201_CREATED)
+async def post_team_invitation(
+    user_id: uuid.UUID,
+    command: TeamInviteCommand,
+    identity: ContributorIdentity,
+    tenant: TenantDependency,
+    settings: SettingsDependency,
+    session: SessionDependency,
+) -> dict[str, str]:
+    try:
+        outcome = await invite_to_team(
+            tenant.tenant_id,
+            identity.user.id,
+            identity.roles,
+            user_id,
+            command.idea_id,
+            settings,
+            session,
+        )
+    except PersonNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Person not found.") from error
+    except TeamInviteError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"outcome": outcome}

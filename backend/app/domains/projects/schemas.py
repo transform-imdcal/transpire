@@ -185,6 +185,7 @@ class TaskPatchCommand(BaseModel):
 
 class ProjectTeamMemberRecord(BaseModel):
     id: uuid.UUID
+    user_id: uuid.UUID | None = None
     name: str
     email: str
     status: str
@@ -322,6 +323,10 @@ class CharterListEntry(BaseModel):
     leader_name: str | None
     sponsor_name: str | None
     owner_name: str
+    # Set only when the name comes from a user (not a typed-in name), for linking to profiles.
+    leader_user_id: uuid.UUID | None = None
+    sponsor_user_id: uuid.UUID | None = None
+    owner_user_id: uuid.UUID | None = None
     site: str | None
     department: str | None
     target_completion_date: date | None

@@ -21,6 +21,7 @@ import { TenantLink as Link } from "@/components/app/tenant-link";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
+import { PersonLink } from "@/components/ui/person-link";
 import { SectionCard, StatusPill, SummaryStrip } from "@/components/ui/workspace";
 import { apiRequest } from "@/lib/api";
 import { useSession } from "@/lib/use-session";
@@ -62,7 +63,7 @@ type ProjectWorkspaceRecord = {
   benefit_periods: BenefitPeriod[];
   benefits?: BenefitTracking | null;
   milestones: MilestoneRecord[];
-  team: Array<{ id: string; name: string; email: string; status: string; invited_at: string; responded_at: string | null }>;
+  team: Array<{ id: string; user_id?: string | null; name: string; email: string; status: string; invited_at: string; responded_at: string | null }>;
   baselines: Array<{ id: string; version: number; reason: string; created_by_name: string; published_at: string; is_active: boolean }>;
   activity: Array<{ id: string; event_type: string; summary: string; actor_name: string | null; created_at: string }>;
   can_manage_plan: boolean;
@@ -263,7 +264,7 @@ function Team({ project }: { project: ProjectWorkspaceRecord }) {
   return (
     <SectionCard icon={<Users size={17} />} title="Project team" description="The Project Lead and assigned team can contribute to delivery. Invitation responses remain visible without blocking the project." meta={project.team.length ? `${project.team.length} members` : undefined} flush>
       <div className={styles.teamLead}><span aria-hidden="true"><UserRound size={20} /></span><div><small>Project lead</small><h3>{project.lead_name || "Not recorded"}</h3><span>{[project.department, project.site].filter(Boolean).join(" · ") || "Organisation assignment not recorded"}</span></div></div>
-      {project.team.length ? <div className={styles.teamList}>{project.team.map((member) => <article key={member.id}><span aria-hidden="true">{initials(member.name)}</span><div><strong>{member.name}</strong><small>{member.email}</small></div><StatusPill tone={member.status === "accepted" ? "success" : "warning"} icon={member.status === "accepted" ? <CheckCircle2 size={14} aria-hidden="true" /> : <FileClock size={14} aria-hidden="true" />}>{labelize(member.status)}</StatusPill></article>)}</div> : <EmptyState icon={Users} title="No TRANSPIRE members were assigned." text="Additional names from the published charter remain visible in Charter & revisions." />}
+      {project.team.length ? <div className={styles.teamList}>{project.team.map((member) => <article key={member.id}><span aria-hidden="true">{initials(member.name)}</span><div><strong><PersonLink userId={member.user_id}>{member.name}</PersonLink></strong><small>{member.email}</small></div><StatusPill tone={member.status === "accepted" ? "success" : "warning"} icon={member.status === "accepted" ? <CheckCircle2 size={14} aria-hidden="true" /> : <FileClock size={14} aria-hidden="true" />}>{labelize(member.status)}</StatusPill></article>)}</div> : <EmptyState icon={Users} title="No TRANSPIRE members were assigned." text="Additional names from the published charter remain visible in Charter & revisions." />}
     </SectionCard>
   );
 }

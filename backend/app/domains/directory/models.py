@@ -151,6 +151,8 @@ class DirectorySource(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Bas
     # Only files whose name fits this pattern (``*`` and ``?``) belong to the source. Empty
     # accepts any name. Keeps one source from picking up another's file in a shared folder.
     file_name_pattern: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    # ``pattern`` (wildcards) or ``exact`` (the file name itself, taken literally).
+    file_name_match: Mapped[str] = mapped_column(String(8), nullable=False, default="pattern")
 
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     host: Mapped[str] = mapped_column(String(255), nullable=False, default="")

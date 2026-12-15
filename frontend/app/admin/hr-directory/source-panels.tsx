@@ -4,6 +4,7 @@ import { Pencil, Plus, Star, Trash2, Upload } from "lucide-react";
 import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { SidePanel } from "@/components/admin/side-panel";
 import { apiRequest } from "@/lib/api";
+import register from "@/components/admin/admin-register.module.css";
 import shared from "../admin.module.css";
 import styles from "./directory.module.css";
 
@@ -16,6 +17,7 @@ export type DirectorySource = {
   max_drop_percent: number;
   retention_days: number;
   file_name_pattern: string;
+  file_name_match: "pattern" | "exact";
   column_mapping: Record<string, string> | null;
   sftp_enabled: boolean;
   sftp_host: string;
@@ -44,6 +46,7 @@ export function SourceSettingsPanel({ source, open, onClose, onDone }: { source:
   const [drop, setDrop] = useState(10);
   const [retention, setRetention] = useState(90);
   const [pattern, setPattern] = useState("");
+  const [match, setMatch] = useState<"pattern" | "exact">("pattern");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
 
@@ -51,7 +54,7 @@ export function SourceSettingsPanel({ source, open, onClose, onDone }: { source:
     if (!open) return;
     const timer = window.setTimeout(() => {
       setName(source?.name ?? ""); setDomains(source?.allowed_email_domains.join(", ") ?? "");
-      setDrop(source?.max_drop_percent ?? 10); setRetention(source?.retention_days ?? 90); setPattern(source?.file_name_pattern ?? ""); setError("");
+      setDrop(source?.max_drop_percent ?? 10); setRetention(source?.retention_days ?? 90); setPattern(source?.file_name_pattern ?? ""); setMatch(source?.file_name_match ?? "pattern"); setError("");
     }, 0);
     return () => window.clearTimeout(timer);
   }, [open, source]);
@@ -70,7 +73,7 @@ export function SourceSettingsPanel({ source, open, onClose, onDone }: { source:
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const body = { name, allowed_email_domains: domains.split(/[\s,]+/).filter(Boolean), max_drop_percent: drop, retention_days: retention, file_name_pattern: pattern };
+    const body = { name, allowed_email_domains: domains.split(/[\s,]+/).filter(Boolean), max_drop_percent: drop, retention_days: retention, file_name_pattern: pattern, file_name_match: match };
     const ok = await call("save", source ? `/admin/directory/sources/${source.id}` : "/admin/directory/sources", source ? "PUT" : "POST", body);
     if (ok) { onClose(); await onDone(source ? `${name} saved. The rules apply from its next file.` : `${name} added. Upload a file or set up its SFTP connection.`); }
   };
@@ -79,7 +82,15 @@ export function SourceSettingsPanel({ source, open, onClose, onDone }: { source:
     <form className={shared.form} onSubmit={(event) => void save(event)}>
       <div className={shared.field}><label htmlFor="source-name">Name</label><input id="source-name" required maxLength={120} value={name} onChange={(event) => setName(event.target.value)} placeholder="DU subsidiary" /><small className={styles.sub}>Shown as the person&apos;s organisation.</small></div>
       <div className={shared.field}><label htmlFor="source-domains">Company email domains</label><input id="source-domains" value={domains} onChange={(event) => setDomains(event.target.value)} placeholder="dishmangroup.com" /><small className={styles.sub}>Only these domains can be invited. Empty allows any domain.</small></div>
-      <div className={shared.field}><label htmlFor="source-pattern">File name pattern</label><input id="source-pattern" maxLength={120} value={pattern} onChange={(event) => setPattern(event.target.value)} placeholder="Dishman_HR_*" /><small className={styles.sub}>Only files with a matching name are used. * matches anything. Empty accepts any file.</small></div>
+      <div className={shared.field}>
+        <label htmlFor="source-pattern">Which files belong to this source</label>
+        <div className={register.segmented} role="group" aria-label="Match files by">
+          <button type="button" aria-pressed={match === "pattern"} onClick={() => setMatch("pattern")}>Pattern</button>
+          <button type="button" aria-pressed={match === "exact"} onClick={() => setMatch("exact")}>Exact file name</button>
+        </div>
+        <input id="source-pattern" maxLength={120} value={pattern} onChange={(event) => setPattern(event.target.value)} placeholder={match === "pattern" ? "Dishman_HR_*" : "HR_Master.xlsx"} />
+        <small className={styles.sub}>{match === "pattern" ? "* matches anything, ? one character." : "Only a file with exactly this name. The extension is optional."} Empty accepts any file.</small>
+      </div>
       <div className={styles.twoEqual}>
         <div className={shared.field}><label htmlFor="source-drop">Block a file if more than this % disappear</label><input id="source-drop" type="number" min={1} max={100} value={drop} onChange={(event) => setDrop(Number(event.target.value))} /></div>
         <div className={shared.field}><label htmlFor="source-retention">Keep processed files for (days)</label><input id="source-retention" type="number" min={1} max={3650} value={retention} onChange={(event) => setRetention(Number(event.target.value))} /></div>

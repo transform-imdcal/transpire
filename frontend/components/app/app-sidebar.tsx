@@ -16,7 +16,7 @@ import { ProfileAvatar } from "./profile-avatar";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import styles from "./app-sidebar.module.css";
 
-export type AppRoute = "home" | "submit" | "ideas" | "charters" | "projects" | "leaderboard" | "learn" | "profile" | "notifications" | AdminRoute;
+export type AppRoute = "home" | "submit" | "ideas" | "charters" | "projects" | "leaderboard" | "learn" | "profile" | "notifications" | "people" | AdminRoute;
 
 type Workspace = { id: string; slug: string; name: string };
 
