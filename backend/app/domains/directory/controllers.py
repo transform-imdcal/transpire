@@ -58,6 +58,7 @@ def source_view(
         allowed_email_domains=list(source.allowed_email_domains or []),
         max_drop_percent=source.max_drop_percent,
         retention_days=source.retention_days,
+        file_name_pattern=source.file_name_pattern or "",
         column_mapping=source.column_mapping,
         sftp_enabled=source.enabled,
         sftp_host=source.host,

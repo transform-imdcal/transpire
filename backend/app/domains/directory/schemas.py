@@ -22,6 +22,8 @@ class SourceCommand(BaseModel):
     # Block a file when more than this share of the source's active employees disappears.
     max_drop_percent: int = Field(default=10, ge=1, le=100)
     retention_days: int = Field(default=90, ge=1, le=3650)
+    # e.g. ``Dishman_HR_*``. Empty accepts any file name.
+    file_name_pattern: str = Field(default="", max_length=120)
 
     @field_validator("name")
     @classmethod
@@ -35,6 +37,16 @@ class SourceCommand(BaseModel):
     @classmethod
     def clean_domains(cls, domains: list[str]) -> list[str]:
         return _clean_domains(domains)
+
+    @field_validator("file_name_pattern")
+    @classmethod
+    def clean_pattern(cls, value: str) -> str:
+        value = value.strip()
+        if any(character in value for character in "/\\[]") or ".." in value:
+            raise ValueError("Use letters, numbers, * and ? only, without folders.")
+        if value and value.strip("*?. ") == "":
+            raise ValueError("A pattern needs at least one letter or number.")
+        return value
 
 
 class UnresolvedReference(BaseModel):
@@ -52,6 +64,7 @@ class DirectorySourceView(BaseModel):
     allowed_email_domains: list[str]
     max_drop_percent: int
     retention_days: int
+    file_name_pattern: str = ""
     column_mapping: dict[str, str] | None
     sftp_enabled: bool
     sftp_host: str

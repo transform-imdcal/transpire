@@ -55,6 +55,12 @@ from app.domains.ideas.models import (
 )
 from app.domains.ideas.org_fallback import effective_site_id
 from app.domains.ideas.reclassify import can_reclassify
+from app.domains.ideas.reference import (
+    next_reference,
+    reference_site_code,
+    site_short_code,
+    submitter_site_id,
+)
 from app.domains.ideas.repositories import SQLAlchemyIdeaRepository
 from app.domains.ideas.route_flow import route_stages
 from app.domains.ideas.schemas import (
@@ -119,10 +125,6 @@ class IdeaAccessError(Exception):
 
 
 repository = SQLAlchemyIdeaRepository()
-
-
-def _reference() -> str:
-    return f"IDEA-{datetime.now(UTC).year}-{uuid.uuid4().hex[:8].upper()}"
 
 
 def _record(idea: Idea) -> IdeaRecord:
@@ -301,6 +303,15 @@ async def _validate_capex_subtype(
         raise IdeaValidationError("Select an active CAPEX sub-category.")
 
 
+async def _follow_site(session: AsyncSession, tenant_id: uuid.UUID, idea: Idea) -> None:
+    """A draft nobody else has seen takes a new reference when its site changes."""
+    current = reference_site_code(idea.reference)
+    if current is None or idea.site_id is None:
+        return
+    if await site_short_code(session, tenant_id, idea.site_id) != current:
+        idea.reference = await next_reference(session, tenant_id, idea.site_id)
+
+
 def _apply(idea: Idea, command: IdeaUpsertCommand) -> None:
     for field, value in command.model_dump().items():
         setattr(idea, field, value)
@@ -341,14 +352,17 @@ async def save_idea(
             if idea is None:
                 raise IdeaNotFoundError
         else:
+            site_id = command.site_id or await submitter_site_id(session, tenant_id, user_id)
             idea = Idea(
                 tenant_id=tenant_id,
                 submitter_user_id=user_id,
-                reference=_reference(),
+                reference=await next_reference(session, tenant_id, site_id),
                 status=IdeaStatus.DRAFT,
             )
             session.add(idea)
         _apply(idea, command)
+        if not created and idea.status == IdeaStatus.DRAFT:
+            await _follow_site(session, tenant_id, idea)
         await session.flush()
         record_audit_event(
             session,

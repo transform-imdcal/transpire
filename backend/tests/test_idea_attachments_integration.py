@@ -14,7 +14,7 @@ from app.core.database import session_factory
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.communications.models import EmailDelivery
 from app.domains.communications.security import decrypt_template_data
-from app.domains.files.controllers import purge_abandoned_uploads
+from app.domains.files.controllers import office_converter, purge_abandoned_uploads
 from app.domains.files.models import StoredFile
 from app.main import app
 
@@ -137,11 +137,18 @@ async def test_idea_attachment_lifecycle(tmp_path: Path) -> None:
             listing = await owner.get(f"{prefix}/ideas/{idea_id}/attachments")
             assert listing.status_code == 200, listing.text
             assert listing.json()["can_edit"] is True
+            # Excel is always accepted; PowerPoint only where LibreOffice can convert it.
             assert listing.json()["policy"]["accepted_types"] == [
                 "application/pdf",
                 "image/png",
                 "image/jpeg",
                 "image/webp",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                *(
+                    ["application/vnd.openxmlformats-officedocument.presentationml.presentation"]
+                    if office_converter(settings)
+                    else []
+                ),
             ]
 
             # A real PDF: verified, first page rendered, pages counted.
@@ -217,7 +224,13 @@ async def test_idea_attachment_lifecycle(tmp_path: Path) -> None:
             assert too_high.status_code == 422
             tightened = await owner.put(
                 f"{prefix}/admin/configuration/attachment-policy",
-                json={"max_files": 2, "max_file_mb": 5, "allow_pdf": True, "allow_images": False},
+                json={
+                    "max_files": 2,
+                    "max_file_mb": 5,
+                    "allow_pdf": True,
+                    "allow_images": False,
+                    "allow_office": False,
+                },
                 headers=h,
             )
             assert tightened.status_code == 200, tightened.text

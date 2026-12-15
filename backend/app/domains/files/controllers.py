@@ -356,6 +356,12 @@ def _keys(
     return f"{base}/original", f"{base}/preview.webp"
 
 
+def _upload_key(original_key: str) -> str:
+    """Where the browser's upload lands. Only the server writes the original key, and only
+    with bytes it has checked, so re-sending the signed form cannot swap a verified file."""
+    return f"{original_key.rsplit('/', 1)[0]}/upload"
+
+
 def _converted_key(stored: StoredFile) -> str:
     return f"{stored.storage_key.rsplit('/', 1)[0]}/document.pdf"
 
@@ -368,7 +374,7 @@ def _document_key(stored: StoredFile) -> str | None:
 def _object_keys(stored: StoredFile) -> list[str]:
     # Any Office file may have a converted PDF: early Excel uploads were converted too.
     converted = _converted_key(stored) if stored.content_type in OFFICE_TYPES else None
-    keys = [stored.storage_key, stored.preview_key, converted]
+    keys = [stored.storage_key, _upload_key(stored.storage_key), stored.preview_key, converted]
     return [key for key in keys if key]
 
 
@@ -430,7 +436,7 @@ async def start_upload(
         await session.flush()
         await session.refresh(attachment)
         form = await storage.upload_form(
-            key=original_key,
+            key=_upload_key(original_key),
             content_type=content_type,
             max_bytes=max_bytes,
             upload_path=f"/files/uploads/{file_id}",
@@ -485,7 +491,7 @@ async def receive_local_upload(
         )
         if stored is None:
             raise AttachmentNotFoundError
-        key, max_bytes = stored.storage_key, stored.size_bytes
+        key, max_bytes = _upload_key(stored.storage_key), stored.size_bytes
     try:
         await storage.write_stream(key, chunks, max_bytes)
     except ValueError as error:
@@ -640,12 +646,13 @@ async def complete_upload(
         if stored.status == StoredFileStatus.READY.value:
             return _record(attachment, stored, None, access)
         original_key, preview_key = _keys(settings, tenant_id, idea_id, stored.id)
+        upload_key = _upload_key(original_key)
         declared_type, declared_size = stored.content_type, stored.size_bytes
 
     # Verify and render outside the transaction: this is the slow part.
     async def reject(message: str) -> AttachmentRejectedError:
         document_key = f"{original_key.rsplit('/', 1)[0]}/document.pdf"
-        await storage.delete([original_key, preview_key, document_key])
+        await storage.delete([upload_key, original_key, preview_key, document_key])
         async with session.begin():
             await apply_tenant_to_transaction(session, tenant_id)
             doomed = await session.get(StoredFile, stored.id)
@@ -653,7 +660,7 @@ async def complete_upload(
                 await session.delete(doomed)
         return AttachmentRejectedError(message)
 
-    actual_size = await storage.size(original_key)
+    actual_size = await storage.size(upload_key)
     if actual_size is None:
         raise AttachmentRejectedError("The upload hasn't arrived yet. Try again.")
     if actual_size != declared_size:
@@ -661,7 +668,7 @@ async def complete_upload(
     with tempfile.TemporaryDirectory(prefix="transpire-upload-") as workdir:
         source, preview = Path(workdir) / "original", Path(workdir) / "preview.webp"
         try:
-            await storage.download_to(original_key, source)
+            await storage.download_to(upload_key, source)
         except StoredObjectMissingError:
             raise AttachmentRejectedError("The upload hasn't arrived yet. Try again.") from None
         detected = _detect_type(await asyncio.to_thread(_read_head, source))
@@ -699,11 +706,14 @@ async def complete_upload(
             raise await reject("This image couldn't be read. It may be damaged.")
         if detected == PPTX_TYPE and pages is None:
             raise await reject("This file couldn't be opened for viewing. It may be damaged.")
+        # Publish exactly the bytes that passed the checks above.
+        await storage.put_bytes(original_key, source.read_bytes(), declared_type)
         if document_key:
             await storage.put_bytes(document_key, rendered.read_bytes(), "application/pdf")
         has_preview = pages is not None and preview.is_file()
         if has_preview:
             await storage.put_bytes(preview_key, preview.read_bytes(), "image/webp")
+        await storage.delete([upload_key])
 
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)

@@ -158,6 +158,20 @@ async def test_s3_upload_scan_gate_and_retention(s3_settings) -> None:
         assert len(keys) == 2 and all(key.startswith(f"tenants/{tenant_id}/") for key in keys)
         original = next(key for key in keys if key.endswith("/original"))
 
+        # Re-sending the signed form after the checks cannot replace the verified file.
+        swapped = b"%PDF-1.7 swapped after verification".ljust(len(body), b" ")
+        resent = await browser.post(
+            upload["url"],
+            data=upload["fields"],
+            files={"file": ("Study.pdf", swapped, "application/pdf")},
+        )
+        assert resent.status_code in (200, 204), resent.text
+        served = await asyncio.to_thread(
+            storage.client.get_object, Bucket=storage.bucket, Key=original
+        )
+        assert served["Body"].read() == body
+        assert upload["fields"]["key"].endswith("/upload")
+
         content = f"{prefix}/ideas/{idea_id}/attachments/{attachment_id}/pages/0"
         preview = f"{prefix}/ideas/{idea_id}/attachments/{attachment_id}/preview"
         listing = f"{prefix}/ideas/{idea_id}/attachments"

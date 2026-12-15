@@ -5,6 +5,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+# Ceiling for any single money figure (₹10,000 crore, or $100 bn when entered in USD).
+# Keeps absurd values off the leaderboard and well inside the Numeric(16, 2) columns.
+MAX_AMOUNT = Decimal(100_000_000_000)
+
 IdeaType = Literal["kaizen", "project"]
 ImpactType = Literal["safety", "quality", "delivery", "cost", "productivity"]
 DetailLevel = Literal["headline", "operational", "full"]
@@ -35,9 +39,9 @@ class IdeaUpsertCommand(BaseModel):
     target_uom: str = Field(default="", max_length=40)
     target_completion_date: date | None = None
     impacts: list[ImpactType] = Field(default_factory=list, max_length=5)
-    estimated_annual_saving: Decimal | None = Field(default=None, ge=0)
-    cost_avoidance: Decimal | None = Field(default=None, ge=0)
-    investment_required: Decimal | None = Field(default=None, ge=0)
+    estimated_annual_saving: Decimal | None = Field(default=None, ge=0, le=MAX_AMOUNT)
+    cost_avoidance: Decimal | None = Field(default=None, ge=0, le=MAX_AMOUNT)
+    investment_required: Decimal | None = Field(default=None, ge=0, le=MAX_AMOUNT)
     financial_currency: Currency = "INR"
     impact_comment: str = Field(default="", max_length=500)
     financial_comment: str = Field(default="", max_length=500)
@@ -348,9 +352,9 @@ class CharterActionItem(BaseModel):
 
 class CharterMonthlyEntry(BaseModel):
     month: str = Field(min_length=3, max_length=3)
-    ftm_plan: Decimal | None = Field(default=None, ge=0)
-    ftm_actual: Decimal | None = Field(default=None, ge=0)
-    line_of_sight: Decimal | None = Field(default=None, ge=0)
+    ftm_plan: Decimal | None = Field(default=None, ge=0, le=MAX_AMOUNT)
+    ftm_actual: Decimal | None = Field(default=None, ge=0, le=MAX_AMOUNT)
+    line_of_sight: Decimal | None = Field(default=None, ge=0, le=MAX_AMOUNT)
     kpi_actual: Decimal | None = None
     status: TrackingStatus = ""
 
@@ -375,7 +379,7 @@ class ProjectCharterCommand(BaseModel):
     objective: str = Field(default="", max_length=1200)
     benefit_type: BenefitType = "cost_saving"
     kpi_name: str = Field(default="", max_length=160)
-    budget_approved: Decimal | None = Field(default=None, ge=0)
+    budget_approved: Decimal | None = Field(default=None, ge=0, le=MAX_AMOUNT)
     impact_areas: list[ImpactType] = Field(default_factory=list, max_length=5)
     belt_level: str | None = Field(default=None, max_length=40)
     action_items: list[CharterActionItem] = Field(default_factory=list, max_length=200)

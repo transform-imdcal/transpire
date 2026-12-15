@@ -33,7 +33,7 @@ SAMPLE: dict[str, object] = {
     "changes": [["Site", "Corporate Office → Bavla"], ["Department", "Not set → Production"]],
     "member_name": "Jordan Lee",
     "new_role": "Workspace Admin",
-    "idea_reference": "IDEA-2026-0042",
+    "idea_reference": "IDEA-FY2627-AHD-0042",
     "idea_title": "Cut changeover time on line 3",
     "project_reference": "PRJ-2026-0007",
     "project_title": "Cut changeover time on line 3",
@@ -55,7 +55,7 @@ SAMPLE: dict[str, object] = {
     "detail": "Ideas are waiting for your view.",
     "rule_name": "HoD weekly summary",
     "event_label": "An idea is submitted",
-    "event_summary": "Submitted IDEA-2026-0042 for approval.",
+    "event_summary": "Submitted IDEA-FY2627-AHD-0042 for approval.",
     "people": "Jordan Lee",
     "period": "this week",
     "date_label": "14 Dec 2026",
@@ -65,7 +65,7 @@ SAMPLE: dict[str, object] = {
             "title": "Ideas in approval",
             "rows": [
                 {
-                    "reference": "IDEA-2026-0042",
+                    "reference": "IDEA-FY2627-AHD-0042",
                     "title": "Cut changeover time on line 3",
                     "people": "Jordan Lee",
                     "status": "In approval",

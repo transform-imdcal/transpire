@@ -29,21 +29,21 @@ from app.domains.identity.models import Membership, User
 from app.domains.tenants.models import Tenant
 
 SAMPLE_SUBJECTS = {
-    "approval_request": "Approval needed: IDEA-2026-0042",
-    "approval_withdrawn": "No longer needed: IDEA-2026-0042",
-    "approval_overdue": "Overdue by 2 days: approval for IDEA-2026-0042",
-    "approval_escalation": "Stuck approval: IDEA-2026-0042 is waiting on Priya Sharma",
-    "comment_request": "Your view is requested on IDEA-2026-0042",
-    "idea_submission_confirmation": "We received your idea IDEA-2026-0042",
-    "idea_needs_correction": "Changes requested on IDEA-2026-0042",
-    "idea_rejected": "Decision on IDEA-2026-0042",
-    "idea_reclassified": "IDEA-2026-0042 was reclassified",
-    "comment_posted": "New comment on IDEA-2026-0042",
+    "approval_request": "Approval needed: IDEA-FY2627-AHD-0042",
+    "approval_withdrawn": "No longer needed: IDEA-FY2627-AHD-0042",
+    "approval_overdue": "Overdue by 2 days: approval for IDEA-FY2627-AHD-0042",
+    "approval_escalation": "Stuck approval: IDEA-FY2627-AHD-0042 is waiting on Priya Sharma",
+    "comment_request": "Your view is requested on IDEA-FY2627-AHD-0042",
+    "idea_submission_confirmation": "We received your idea IDEA-FY2627-AHD-0042",
+    "idea_needs_correction": "Changes requested on IDEA-FY2627-AHD-0042",
+    "idea_rejected": "Decision on IDEA-FY2627-AHD-0042",
+    "idea_reclassified": "IDEA-FY2627-AHD-0042 was reclassified",
+    "comment_posted": "New comment on IDEA-FY2627-AHD-0042",
     "endorsement_request": "Jordan Lee asked for your support",
-    "project_charter_ready": "Approved: write the charter for IDEA-2026-0042",
+    "project_charter_ready": "Approved: write the charter for IDEA-FY2627-AHD-0042",
     "project_team_invitation": "You're invited to PRJ-2026-0007",
     "check_in_reminder": "Ideas are waiting for you",
-    "notification_update": "IDEA-2026-0042: idea is submitted",
+    "notification_update": "IDEA-FY2627-AHD-0042: idea is submitted",
     "notification_digest": "HoD weekly summary: 3 items this week",
 }
 

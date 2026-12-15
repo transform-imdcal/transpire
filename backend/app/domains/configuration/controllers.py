@@ -36,6 +36,7 @@ from app.domains.configuration.schemas import (
     WorkflowVersionUpdate,
 )
 from app.domains.configuration.urs_templates import URS_TEMPLATE_CATALOG
+from app.domains.ideas.reference import default_short_code
 from app.domains.ideas.route_flow import flow_paths
 
 
@@ -169,6 +170,7 @@ def _item_summary(
         id=item.id,
         kind=item.kind,
         code=item.code,
+        short_code=item.short_code,
         name=item.name,
         parent_id=item.parent_id,
         site_ids=site_ids or [],
@@ -214,6 +216,19 @@ async def _validated_department_sites(
     return unique_site_ids
 
 
+async def _site_short_codes(
+    session: AsyncSession, tenant_id: uuid.UUID, except_id: uuid.UUID | None = None
+) -> set[str]:
+    query = select(ConfigurationItem.short_code).where(
+        ConfigurationItem.tenant_id == tenant_id,
+        ConfigurationItem.kind == "site",
+        ConfigurationItem.short_code.is_not(None),
+    )
+    if except_id is not None:
+        query = query.where(ConfigurationItem.id != except_id)
+    return {code for code in (await session.scalars(query)).all() if code}
+
+
 async def create_item(
     tenant_id: uuid.UUID, kind: str, command: ConfigurationItemCreate, session: AsyncSession
 ) -> ConfigurationItemSummary:
@@ -246,10 +261,21 @@ async def create_item(
                 )
         elif command.parent_id is not None and kind != "department":
             raise ConfigurationConflictError("This configuration type cannot have a parent.")
+        short_code = None
+        if kind == "site":
+            taken = await _site_short_codes(session, tenant_id)
+            if command.short_code and command.short_code in taken:
+                raise ConfigurationConflictError(
+                    f"Another site already uses the reference code {command.short_code}."
+                )
+            short_code = command.short_code or default_short_code(command.name, taken)
+        elif command.short_code:
+            raise ConfigurationConflictError("Reference codes are only for sites.")
         item = ConfigurationItem(
             tenant_id=tenant_id,
             kind=kind,
             code=command.code,
+            short_code=short_code,
             name=command.name,
             parent_id=command.parent_id if kind != "department" else None,
             applies_to_all_sites=command.applies_to_all_sites if kind == "department" else False,
@@ -308,6 +334,15 @@ async def update_item(
             )
         elif kind != "department" and (site_ids is not None or applies_to_all_sites is not None):
             raise ConfigurationConflictError("Site scope is only available for departments.")
+        short_code = values.pop("short_code", None)
+        if short_code is not None and short_code != item.short_code:
+            if kind != "site":
+                raise ConfigurationConflictError("Reference codes are only for sites.")
+            if short_code in await _site_short_codes(session, tenant_id, item.id):
+                raise ConfigurationConflictError(
+                    f"Another site already uses the reference code {short_code}."
+                )
+            item.short_code = short_code
         guidance = values.pop("guidance", None)
         if guidance is not None:
             if kind == "category" and guidance.get("pillar", COST_PILLAR) not in PILLARS:

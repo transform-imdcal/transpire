@@ -3,6 +3,7 @@ import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -43,6 +44,7 @@ SOURCE_FIELDS = (
     "auth_method",
     "encrypted_secret",
     "remote_path",
+    "file_name_pattern",
     "trusted_host_key",
     "presented_host_key",
 )
@@ -95,7 +97,21 @@ async def _snapshot(
         source = await _source(session, tenant_id, source_id)
         if not source.host:
             raise SftpNotConfiguredError
-        return SimpleNamespace(**{name: getattr(source, name) for name in SOURCE_FIELDS})
+        applied = await session.scalar(
+            select(DirectoryRun.summary)
+            .where(
+                DirectoryRun.tenant_id == tenant_id,
+                DirectoryRun.source_id == source.id,
+                DirectoryRun.status == "applied",
+            )
+            .order_by(DirectoryRun.created_at.desc())
+            .limit(1)
+        )
+        applied_mtime = (applied or {}).get("file_mtime")
+        return SimpleNamespace(
+            **{name: getattr(source, name) for name in SOURCE_FIELDS},
+            applied_mtime=float(applied_mtime) if applied_mtime is not None else None,
+        )
 
 
 async def _record_outcome(
@@ -261,7 +277,11 @@ async def fetch_and_apply(
     """Download the newest report and run it through the normal, idempotent sync."""
     snapshot = await _snapshot(session, tenant_id, source_id)
     try:
-        fetched = await fetch_latest(snapshot, settings)  # type: ignore[arg-type]
+        fetched = await fetch_latest(
+            snapshot,  # type: ignore[arg-type]
+            settings,
+            snapshot.applied_mtime,
+        )
     except SftpError as error:
         async with session.begin():
             await apply_tenant_to_transaction(session, tenant_id)
@@ -291,6 +311,7 @@ async def fetch_and_apply(
         apply=True,
         file_mtime=fetched.modified,
         source_id=snapshot.id,
+        skipped_files=fetched.skipped,
     )
     archive_copy(inbox_folder(settings, tenant_slug, snapshot.slug), fetched, run.status)
     message = {
@@ -300,6 +321,11 @@ async def fetch_and_apply(
         run.status,
         f"Fetched {fetched.name}, but it was {run.status}: {run.report.get('message', '')}",
     )
+    if fetched.skipped:
+        message += (
+            f" {len(fetched.skipped)} older report(s) since the last applied file were skipped: "
+            f"{', '.join(fetched.skipped[:5])}{'…' if len(fetched.skipped) > 5 else ''}."
+        )
     view = await _record_outcome(
         session,
         tenant_id,

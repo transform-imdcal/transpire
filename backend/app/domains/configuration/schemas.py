@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime
 from typing import Literal
@@ -17,6 +18,15 @@ def _check_guidance(value: dict[str, str] | None) -> dict[str, str] | None:
     return value
 
 
+def _check_short_code(value: str | None) -> str | None:
+    if value is None:
+        return value
+    value = value.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9]{2,6}", value):
+        raise ValueError("Use 2 to 6 letters or numbers for the site's reference code.")
+    return value
+
+
 class ConfigurationItemCreate(BaseModel):
     code: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
     name: str = Field(min_length=2, max_length=160)
@@ -25,8 +35,11 @@ class ConfigurationItemCreate(BaseModel):
     applies_to_all_sites: bool = False
     sort_order: int = Field(default=0, ge=0, le=10000)
     guidance: dict[str, str] = Field(default_factory=dict)
+    # Sites only: the code in idea references. Left out, one is made from the name.
+    short_code: str | None = None
 
     _guidance = field_validator("guidance")(_check_guidance)
+    _short_code = field_validator("short_code")(_check_short_code)
 
 
 class ConfigurationItemUpdate(BaseModel):
@@ -36,14 +49,17 @@ class ConfigurationItemUpdate(BaseModel):
     guidance: dict[str, str] | None = None
     site_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
     applies_to_all_sites: bool | None = None
+    short_code: str | None = None
 
     _guidance = field_validator("guidance")(_check_guidance)
+    _short_code = field_validator("short_code")(_check_short_code)
 
 
 class ConfigurationItemSummary(BaseModel):
     id: uuid.UUID
     kind: str
     code: str
+    short_code: str | None = None
     name: str
     parent_id: uuid.UUID | None
     site_ids: list[uuid.UUID] = Field(default_factory=list)

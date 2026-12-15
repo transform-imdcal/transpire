@@ -139,3 +139,23 @@ async def consume_global_rate_limit(
         allowed=False,
         retry_after_seconds=max(1, int((current_block - now).total_seconds())),
     )
+
+
+async def global_throttle_decision(
+    session: AsyncSession, *, action: str, key_hash: str
+) -> RateLimitDecision:
+    """Read a global throttle without counting this request against it."""
+    now = datetime.now(UTC)
+    blocked_until = await session.scalar(
+        text(
+            "SELECT blocked_until FROM global_authentication_throttles "
+            "WHERE action = :action AND key_hash = :key_hash"
+        ),
+        {"action": action, "key_hash": key_hash},
+    )
+    if blocked_until is None or blocked_until <= now:
+        return RateLimitDecision(allowed=True)
+    return RateLimitDecision(
+        allowed=False,
+        retry_after_seconds=max(1, int((blocked_until - now).total_seconds())),
+    )

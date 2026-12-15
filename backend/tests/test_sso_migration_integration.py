@@ -153,6 +153,9 @@ async def test_sso_cutover_preserves_identities_notifies_once_and_restricts_reco
                 .limit(1)
             )
             assert recovery_delivery is not None
+            # The token-bearing link is only ever stored encrypted.
+            assert "action_url" not in recovery_delivery.template_data
+            assert "token=" not in str(recovery_delivery.template_data)
             secure_data = decrypt_template_data(
                 recovery_delivery.encrypted_template_data or "", settings
             )

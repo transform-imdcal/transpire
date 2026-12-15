@@ -12,7 +12,9 @@ def test_project_workspace_route_and_sections_are_published() -> None:
 
     document = response.json()
     assert "/api/v1/projects/{project_id}" in document["paths"]
-    assert "put" in document["paths"]["/api/v1/projects/{project_id}/milestones"]
+    # Milestones change one at a time; the old bulk replace bypassed baseline controls.
+    assert "put" not in document["paths"]["/api/v1/projects/{project_id}/milestones"]
+    assert "post" in document["paths"]["/api/v1/projects/{project_id}/milestones"]
     workspace = document["components"]["schemas"]["ProjectWorkspaceRecord"]
     assert {
         "charter",

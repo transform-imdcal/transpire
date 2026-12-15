@@ -16,7 +16,7 @@ import ipaddress
 import os
 import socket
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -25,7 +25,7 @@ import asyncssh
 from app.core.config import Settings
 from app.core.secrets import decrypt_secret
 from app.domains.directory.models import DirectorySource
-from app.domains.directory.parser import MAX_FILE_BYTES
+from app.domains.directory.parser import MAX_FILE_BYTES, name_matches
 
 REPORT_SUFFIXES = (".xlsx", ".csv")
 
@@ -39,6 +39,16 @@ class FetchedFile:
     name: str
     content: bytes
     modified: float
+    # Other matching reports newer than the last applied one, passed over for this newest one.
+    skipped: list[str] = field(default_factory=list)
+
+
+@dataclass
+class PickedFile:
+    path: str
+    modified: float
+    size: int
+    skipped: list[str] = field(default_factory=list)
 
 
 def _allowed_networks(settings: Settings) -> list[ipaddress._BaseNetwork]:
@@ -148,31 +158,58 @@ async def _connect(source: DirectorySource, settings: Settings) -> asyncssh.SSHC
         raise SftpError(f"Could not connect to {source.host}:{source.port} ({error}).") from error
 
 
-async def _pick_file(sftp: asyncssh.SFTPClient, remote_path: str) -> tuple[str, float, int]:
+async def _pick_file(
+    sftp: asyncssh.SFTPClient,
+    remote_path: str,
+    pattern: str = "",
+    applied_mtime: float | None = None,
+) -> PickedFile:
+    """The newest report in the folder whose name fits ``pattern`` (or the named file).
+
+    Each HR report is a full list of employees, so only the newest is applied. Matching
+    reports newer than ``applied_mtime`` (the last applied file) that lose to it are named in
+    ``skipped`` so the run can say so.
+    """
     path = remote_path.strip() or "."
+    pattern = pattern.strip()
     try:
         attrs = await sftp.stat(path)
     except asyncssh.SFTPError as error:
         raise SftpError(f"{path} was not found on the server.") from error
     if attrs.permissions is not None and stat.S_ISDIR(attrs.permissions):
-        candidates = [
+        reports = [
             entry
             for entry in await sftp.readdir(path)
             if entry.filename.casefold().endswith(REPORT_SUFFIXES)
             and not entry.filename.startswith(".")
             and (entry.attrs.permissions is None or stat.S_ISREG(entry.attrs.permissions))
         ]
-        if not candidates:
+        if not reports:
             raise SftpError(f"No .xlsx or .csv report was found in {path}.")
-        newest = max(candidates, key=lambda entry: entry.attrs.mtime or 0)
-        return (
-            f"{path.rstrip('/')}/{newest.filename}",
-            float(newest.attrs.mtime or 0),
-            int(newest.attrs.size or 0),
+        candidates = [entry for entry in reports if name_matches(entry.filename, pattern)]
+        if not candidates:
+            raise SftpError(
+                f"No report in {path} matches the file name pattern {pattern} "
+                f"({len(reports)} other report(s) found)."
+            )
+        candidates.sort(key=lambda entry: entry.attrs.mtime or 0, reverse=True)
+        newest, older = candidates[0], candidates[1:]
+        skipped = (
+            [entry.filename for entry in older if float(entry.attrs.mtime or 0) > applied_mtime]
+            if applied_mtime is not None
+            else []
+        )
+        return PickedFile(
+            path=f"{path.rstrip('/')}/{newest.filename}",
+            modified=float(newest.attrs.mtime or 0),
+            size=int(newest.attrs.size or 0),
+            skipped=skipped,
         )
     if not path.casefold().endswith(REPORT_SUFFIXES):
         raise SftpError("The path must be a folder or an .xlsx or .csv file.")
-    return path, float(attrs.mtime or 0), int(attrs.size or 0)
+    if not name_matches(path, pattern):
+        raise SftpError(f"{Path(path).name} does not match the file name pattern {pattern}.")
+    return PickedFile(path=path, modified=float(attrs.mtime or 0), size=int(attrs.size or 0))
 
 
 async def test_connection(source: DirectorySource, settings: Settings) -> str:
@@ -181,24 +218,34 @@ async def test_connection(source: DirectorySource, settings: Settings) -> str:
         await _connect(source, settings) as connection,
         connection.start_sftp_client() as sftp,
     ):
-        path, modified, size = await _pick_file(sftp, source.remote_path)
-    stamp = datetime.fromtimestamp(modified, UTC).strftime("%d %b %Y %H:%M UTC")
-    return f"Connected. Latest report: {Path(path).name} ({size:,} bytes, modified {stamp})."
+        picked = await _pick_file(sftp, source.remote_path, source.file_name_pattern or "")
+    stamp = datetime.fromtimestamp(picked.modified, UTC).strftime("%d %b %Y %H:%M UTC")
+    return (
+        f"Connected. Latest report: {Path(picked.path).name} "
+        f"({picked.size:,} bytes, modified {stamp})."
+    )
 
 
-async def fetch_latest(source: DirectorySource, settings: Settings) -> FetchedFile:
+async def fetch_latest(
+    source: DirectorySource, settings: Settings, applied_mtime: float | None = None
+) -> FetchedFile:
     async with (
         await _connect(source, settings) as connection,
         connection.start_sftp_client() as sftp,
     ):
-        path, modified, size = await _pick_file(sftp, source.remote_path)
-        if size > MAX_FILE_BYTES:
+        picked = await _pick_file(
+            sftp, source.remote_path, source.file_name_pattern or "", applied_mtime
+        )
+        path = picked.path
+        if picked.size > MAX_FILE_BYTES:
             raise SftpError(f"{Path(path).name} is larger than 10 MB.")
         async with sftp.open(path, "rb") as remote:
             content = await remote.read(MAX_FILE_BYTES + 1)
     if len(content) > MAX_FILE_BYTES:
         raise SftpError(f"{Path(path).name} is larger than 10 MB.")
-    return FetchedFile(name=Path(path).name, content=content, modified=modified)
+    return FetchedFile(
+        name=Path(path).name, content=content, modified=picked.modified, skipped=picked.skipped
+    )
 
 
 def archive_copy(folder: Path, fetched: FetchedFile, status: str) -> None:

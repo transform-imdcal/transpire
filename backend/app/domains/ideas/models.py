@@ -337,3 +337,21 @@ class IdeaEndorsement(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Bas
     message: Mapped[str] = mapped_column(String(500), nullable=False, default="")
     comment: Mapped[str] = mapped_column(String(600), nullable=False, default="")
     responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class IdeaReferenceCounter(UUIDPrimaryKeyMixin, TenantOwnedMixin, Base):
+    """The last serial handed out for one site code in one financial year (see ideas.reference).
+
+    Serials are never reused, even when a draft is deleted, so a reference always means one idea.
+    """
+
+    __tablename__ = "idea_reference_counters"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "financial_year", "site_code", name="uq_idea_reference_counters_scope"
+        ),
+    )
+
+    financial_year: Mapped[str] = mapped_column(String(4), nullable=False)
+    site_code: Mapped[str] = mapped_column(String(8), nullable=False)
+    last_serial: Mapped[int] = mapped_column(nullable=False, default=0)

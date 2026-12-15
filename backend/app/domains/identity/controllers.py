@@ -46,6 +46,7 @@ from app.domains.identity.security import (
     authentication_key,
     consume_global_rate_limit,
     consume_rate_limit,
+    global_throttle_decision,
 )
 from app.domains.identity.services import (
     generate_session_token,
@@ -380,15 +381,20 @@ async def central_sign_in(
     retry_after_seconds: int | None = None
     outcome: CentralSignInOutcome | None = None
 
+    ip_key = authentication_key("central_sign_in_ip", "*", client.ip_address)
     async with session.begin():
-        rate_limit = await consume_global_rate_limit(
-            session,
-            action="central_sign_in",
-            key_hash=authentication_key("central_sign_in", normalized_email, client.ip_address),
-            limit=settings.sign_in_rate_limit,
-            window_seconds=settings.auth_rate_window_seconds,
-            block_seconds=settings.auth_rate_block_seconds,
+        rate_limit = await global_throttle_decision(
+            session, action="central_sign_in_ip", key_hash=ip_key
         )
+        if rate_limit.allowed:
+            rate_limit = await consume_global_rate_limit(
+                session,
+                action="central_sign_in",
+                key_hash=authentication_key("central_sign_in", normalized_email, client.ip_address),
+                limit=settings.sign_in_rate_limit,
+                window_seconds=settings.auth_rate_window_seconds,
+                block_seconds=settings.auth_rate_block_seconds,
+            )
         if not rate_limit.allowed:
             retry_after_seconds = rate_limit.retry_after_seconds or settings.auth_rate_block_seconds
         else:
@@ -406,6 +412,15 @@ async def central_sign_in(
             temporarily_locked = bool(user and user.locked_until and user.locked_until > now)
 
             if not user or not password_valid or not workspaces or temporarily_locked:
+                # Count the failure against the source address, whichever account it named.
+                await consume_global_rate_limit(
+                    session,
+                    action="central_sign_in_ip",
+                    key_hash=ip_key,
+                    limit=settings.sign_in_failures_per_ip_limit,
+                    window_seconds=settings.auth_rate_window_seconds,
+                    block_seconds=settings.auth_rate_block_seconds,
+                )
                 if user and workspaces:
                     await apply_tenant_to_transaction(session, workspaces[0].tenant_id)
                     stored_user = await session.get(User, user.id)
@@ -520,6 +535,13 @@ async def select_workspace(
                 (workspace for workspace in workspaces if workspace.tenant_id == command.tenant_id),
                 None,
             )
+            # A selection token comes from a password sign-in, so it must never open a
+            # workspace that requires SSO. Checked again here, not only when the token was
+            # issued, because the choice is the caller's and SSO may have been switched on since.
+            if selected is not None and await repository.tenant_requires_sso(
+                session, selected.tenant_id
+            ):
+                selected = None
             if selected is not None:
                 await apply_tenant_to_transaction(session, selected.tenant_id)
                 stored_user = await session.get(User, challenge.user_id)
@@ -589,6 +611,17 @@ async def request_global_password_reset(
             block_seconds=settings.auth_rate_block_seconds,
         )
         if not rate_limit.allowed:
+            return
+        # Also per account from any address, so changing address cannot flood one inbox.
+        account_limit = await consume_global_rate_limit(
+            session,
+            action="password_reset_account",
+            key_hash=authentication_key("password_reset_account", normalized_email, None),
+            limit=settings.password_reset_account_rate_limit,
+            window_seconds=settings.auth_rate_window_seconds,
+            block_seconds=settings.auth_rate_block_seconds,
+        )
+        if not account_limit.allowed:
             return
 
         user = await repository.get_global_sign_in_user(session, normalized_email)
@@ -871,15 +904,26 @@ async def reset_password(
             invalid_token = True
         else:
             record.user.password_hash = hash_password(command.new_password)
+            # Central sign-in checks the user-level lock, so clear that one as well.
+            record.user.failed_sign_in_attempts = 0
+            record.user.locked_until = None
             record.membership.failed_sign_in_attempts = 0
             record.membership.locked_until = None
             record.reset_token.consumed_at = now
-            await repository.revoke_user_sessions(
-                session,
-                tenant.tenant_id,
-                record.user.id,
-                now,
-            )
+            await session.flush()
+            # The password is shared by every workspace, so end the user's sessions in all
+            # of them, not only the one the link was for. RLS scopes each update to the
+            # workspace set on the transaction, so visit them one by one.
+            workspace_ids = {
+                workspace.tenant_id
+                for workspace in await repository.list_active_user_workspaces(
+                    session, record.user.id
+                )
+            }
+            for workspace_id in workspace_ids | {tenant.tenant_id}:
+                await apply_tenant_to_transaction(session, workspace_id)
+                await repository.revoke_user_sessions(session, workspace_id, record.user.id, now)
+            await apply_tenant_to_transaction(session, tenant.tenant_id)
             session.add(
                 _authentication_event(
                     tenant_id=tenant.tenant_id,

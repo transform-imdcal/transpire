@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
-from sqlalchemy import case, delete, func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -40,7 +40,6 @@ from app.domains.projects.schemas import (
     ProjectBaselineRecord,
     ProjectBenefitPeriodRecord,
     ProjectCharterSnapshotRecord,
-    ProjectMilestonePlanCommand,
     ProjectMilestoneRecord,
     ProjectPortfolioEntry,
     ProjectTeamCandidate,
@@ -631,142 +630,6 @@ async def get_project_workspace(
             owner_candidates=owner_candidates,
             updated_at=project.updated_at,
         )
-
-
-async def save_milestone_plan(
-    tenant_id: uuid.UUID,
-    user_id: uuid.UUID,
-    roles: list[str],
-    project_id: uuid.UUID,
-    command: ProjectMilestonePlanCommand,
-    session: AsyncSession,
-) -> ProjectWorkspaceRecord:
-    async with session.begin():
-        await apply_tenant_to_transaction(session, tenant_id)
-        project = await session.scalar(
-            select(Project).where(Project.tenant_id == tenant_id, Project.id == project_id)
-        )
-        if project is None:
-            raise ProjectNotFoundError
-        idea = await session.get(Idea, project.idea_id)
-        team_user_ids = set(
-            (
-                await session.scalars(
-                    select(ProjectTeamMember.user_id).where(
-                        ProjectTeamMember.tenant_id == tenant_id,
-                        ProjectTeamMember.project_id == project_id,
-                    )
-                )
-            ).all()
-        )
-        if (
-            not idea
-            or not can_contribute(roles)
-            or not (
-                is_workspace_admin(roles)
-                or user_id == idea.submitter_user_id
-                or user_id in team_user_ids
-            )
-        ):
-            raise ProjectAccessError
-        allowed_owners = team_user_ids | {idea.submitter_user_id}
-        selected_owners = {
-            owner_id
-            for milestone in command.milestones
-            for owner_id in [milestone.owner_user_id]
-            if owner_id
-        } | {
-            owner_id
-            for milestone in command.milestones
-            for action in milestone.actions
-            for owner_id in [action.owner_user_id]
-            if owner_id
-        }
-        if not selected_owners.issubset(allowed_owners):
-            raise ProjectAccessError
-
-        existing_ids = list(
-            (
-                await session.scalars(
-                    select(ProjectMilestone.id).where(
-                        ProjectMilestone.tenant_id == tenant_id,
-                        ProjectMilestone.project_id == project_id,
-                    )
-                )
-            ).all()
-        )
-        if existing_ids:
-            await session.execute(
-                delete(ProjectAction).where(
-                    ProjectAction.tenant_id == tenant_id,
-                    ProjectAction.milestone_id.in_(existing_ids),
-                )
-            )
-            await session.execute(
-                delete(ProjectMilestone).where(
-                    ProjectMilestone.tenant_id == tenant_id,
-                    ProjectMilestone.project_id == project_id,
-                )
-            )
-        for milestone_command in command.milestones:
-            milestone = ProjectMilestone(
-                id=milestone_command.id,
-                tenant_id=tenant_id,
-                project_id=project_id,
-                position=milestone_command.position,
-                title=milestone_command.title,
-                outcome=milestone_command.outcome,
-                owner_name=milestone_command.owner_name,
-                owner_user_id=milestone_command.owner_user_id,
-                owner_user_ids=[milestone_command.owner_user_id]
-                if milestone_command.owner_user_id
-                else [],
-                planned_start=milestone_command.planned_start,
-                planned_end=milestone_command.planned_end,
-                actual_start=milestone_command.actual_start,
-                actual_end=milestone_command.actual_end,
-                weight=milestone_command.weight,
-                progress=milestone_command.progress,
-                status=milestone_command.status,
-                completion_criteria=milestone_command.completion_criteria,
-                evidence=milestone_command.evidence,
-                dependency_ids=milestone_command.dependency_ids,
-            )
-            session.add(milestone)
-            for action_command in milestone_command.actions:
-                session.add(
-                    ProjectAction(
-                        id=action_command.id,
-                        tenant_id=tenant_id,
-                        milestone_id=milestone.id,
-                        title=action_command.title,
-                        owner_name=action_command.owner_name,
-                        owner_user_id=action_command.owner_user_id,
-                        due_date=action_command.due_date,
-                        status=action_command.status,
-                        notes=action_command.notes,
-                    )
-                )
-        if command.milestones and project.status == "ready_to_start":
-            project.status = "in_progress"
-            project.started_at = datetime.now(UTC)
-        record_audit_event(
-            session,
-            tenant_id=tenant_id,
-            actor_user_id=user_id,
-            subject_user_id=idea.submitter_user_id,
-            event_type="project.milestone_plan_saved",
-            entity_type="project",
-            entity_id=project.id,
-            entity_reference=idea.reference,
-            summary=f"Saved the milestone plan for {project.reference}.",
-            details={"milestone_count": len(command.milestones)},
-        )
-        await session.flush()
-    return await get_project_workspace(tenant_id, user_id, roles, project_id, session)
-
-
-# --- Baseline milestones and one-at-a-time plan changes -----------------------------------------
 
 
 async def create_baseline_milestones(
@@ -1472,6 +1335,23 @@ async def review_benefit_month(
             raise ProjectValidationError("Only months sent to Finance can be reviewed.")
         if command.decision == "challenge" and not command.comment.strip():
             raise ProjectValidationError("Say what needs to change so the project lead can fix it.")
+        # Separation of duties: nobody reviews benefits they own, sent or work on.
+        on_team = await session.scalar(
+            select(ProjectTeamMember.id).where(
+                ProjectTeamMember.tenant_id == tenant_id,
+                ProjectTeamMember.project_id == project_id,
+                ProjectTeamMember.user_id == user_id,
+            )
+        )
+        if (
+            on_team is not None
+            or user_id == row.submitted_by_user_id
+            or (idea is not None and user_id == idea.submitter_user_id)
+        ):
+            raise ProjectValidationError(
+                "Another admin must review these benefits: you raised the idea, sent this"
+                " month to Finance or are on the project team."
+            )
         row.finance_status = "validated" if command.decision == "validate" else "challenged"
         row.finance_comment = command.comment.strip()
         row.reviewed_by_user_id = user_id

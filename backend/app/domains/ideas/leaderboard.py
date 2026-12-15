@@ -179,13 +179,15 @@ async def get_leaderboard(
         sites: dict[str, _Tally] = {}
         totals = {"submitted": 0, "approved": 0, "implemented": 0, "savings": Decimal(0)}
         for idea, name, email, site_id, site_name, project_id, project_status in rows:
-            estimated = annual_target_lakhs(idea)
+            approved = idea.status in APPROVED_STATUSES
+            # A submitter's own estimate only counts once approvers have accepted it;
+            # until then the idea counts as submitted but adds no value.
+            estimated = annual_target_lakhs(idea) if approved else Decimal(0)
             _, validated, _ = (
                 benefit_totals(months.get(project_id, [])) if project_id else (0, 0, 0)
             )
             validated = Decimal(validated)
             savings = validated if validated > 0 else estimated
-            approved = idea.status in APPROVED_STATUSES
             implemented = project_status == ProjectStatus.SUCCESS.value
             for bucket, key, label_name, detail in (
                 (people, str(idea.submitter_user_id), name, email),
