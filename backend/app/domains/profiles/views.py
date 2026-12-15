@@ -25,9 +25,11 @@ from app.domains.profiles.public import (
     PersonNotFoundError,
     TeamInviteError,
     invite_to_team,
+    read_own_overview,
     read_public_profile,
 )
 from app.domains.profiles.schemas import (
+    OwnOverview,
     ProfilePhotoResult,
     ProfileSummary,
     ProfileUpdateCommand,
@@ -50,6 +52,18 @@ async def get_profile(
     return await read_profile(
         tenant.tenant_id, identity.tenant.name, identity.user.id, identity.roles, session
     )
+
+
+@router.get("/overview", response_model=OwnOverview)
+async def get_own_overview(
+    identity: AuthenticatedIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> OwnOverview:
+    try:
+        return await read_own_overview(tenant.tenant_id, identity.user.id, identity.roles, session)
+    except PersonNotFoundError as error:
+        raise HTTPException(status_code=404, detail="Profile not found.") from error
 
 
 @router.patch("", response_model=ProfileSummary)
