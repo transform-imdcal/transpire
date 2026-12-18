@@ -5,34 +5,37 @@ import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api";
 import styles from "./profile-avatar.module.css";
 
-// Remembered for the page session so every navigation does not re-request a photo that does not exist.
-let photoKnownMissing = false;
+// Remembered per signed-in user for the page session so every navigation does not re-request a
+// photo that does not exist. Keyed by user so a different account signing in starts afresh.
+const photoKnownMissing = new Set<string>();
 
-export function ProfileAvatar({ name, size = "standard", hasPhoto }: { name: string; size?: "standard" | "large"; hasPhoto?: boolean }) {
-  const [photoUrl, setPhotoUrl] = useState("");
+export function ProfileAvatar({ name, userId, size = "standard", hasPhoto }: { name: string; userId: string; size?: "standard" | "large"; hasPhoto?: boolean }) {
+  const [photo, setPhoto] = useState<{ userId: string; url: string } | null>(null);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    const refresh = () => { photoKnownMissing = false; setRevision(Date.now()); };
+    const refresh = () => { photoKnownMissing.delete(userId); setRevision(Date.now()); };
     window.addEventListener("transpire:profile-photo-updated", refresh);
     return () => window.removeEventListener("transpire:profile-photo-updated", refresh);
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
-    if (hasPhoto === false || (hasPhoto === undefined && photoKnownMissing)) return;
+    if (hasPhoto === false || (hasPhoto === undefined && photoKnownMissing.has(userId))) return;
     let active = true;
     let objectUrl = "";
-    apiRequest(`/profile/photo?v=${revision}`)
+    // The user id is part of the URL so a browser-cached photo can never belong to someone else.
+    apiRequest(`/profile/photo?u=${encodeURIComponent(userId)}&v=${revision}`, { cache: "no-cache" })
       .then(async (response) => {
-        if (!response.ok) { if (response.status === 404) photoKnownMissing = true; if (active) setPhotoUrl(""); return; }
+        if (!response.ok) { if (response.status === 404) photoKnownMissing.add(userId); if (active) setPhoto(null); return; }
         objectUrl = URL.createObjectURL(await response.blob());
-        if (active) setPhotoUrl(objectUrl);
+        if (active) setPhoto({ userId, url: objectUrl });
       })
       .catch(() => undefined);
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [hasPhoto, revision]);
+  }, [hasPhoto, revision, userId]);
 
-  const visiblePhoto = hasPhoto === false ? "" : photoUrl;
+  // A photo loaded for another account (before a different person signed in) is never shown.
+  const visiblePhoto = hasPhoto === false || photo?.userId !== userId ? "" : photo.url;
 
   return <span className={styles.avatar} data-size={size} aria-hidden="true">
     {visiblePhoto ? <Image src={visiblePhoto} alt="" fill sizes={size === "large" ? "88px" : "40px"} unoptimized /> : <strong>{initials(name)}</strong>}

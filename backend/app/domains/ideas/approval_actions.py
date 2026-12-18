@@ -3,8 +3,10 @@
 - Add an approver: the assigned approver brings someone else into their step. Both must
   approve before the step completes (the added person's task is an "all" task).
 - Reverse a decision: a Workspace Admin undoes an approval, rejection or correction request
-  while the idea is still in approval (or was rejected / returned), with a mandatory
-  reason. The step goes back to the same approver.
+  while the idea is in approval, rejected or returned, or approved with its charter not yet
+  submitted, with a mandatory reason. The step goes back to the same approver. Reversing a
+  final approval takes the not-yet-started project out of the portfolio; the draft charter is
+  kept for when the idea is approved again.
 - Edit as a reviewer: every approver on the idea's route, and the submitter's head of
   department, can correct the idea while it is in approval. Each edit is audited with the
   fields it changed.
@@ -46,6 +48,7 @@ from app.domains.ideas.models import Idea, IdeaApprovalStage, IdeaStatus
 from app.domains.ideas.schemas import IdeaDetailRecord, IdeaUpsertCommand
 from app.domains.identity.access import is_workspace_admin
 from app.domains.identity.models import User
+from app.domains.projects.models import Project, ProjectStatus
 
 configuration = SQLAlchemyConfigurationRepository()
 
@@ -54,7 +57,11 @@ REVERSIBLE_IDEA_STATUSES = (
     IdeaStatus.SUBMITTED,
     IdeaStatus.REJECTED,
     IdeaStatus.NEEDS_CORRECTION,
+    # Approved, but the charter is not submitted yet, so delivery has not started.
+    IdeaStatus.APPROVED,
+    IdeaStatus.CHARTER_IN_PROGRESS,
 )
+APPROVED_IDEA_STATUSES = (IdeaStatus.APPROVED, IdeaStatus.CHARTER_IN_PROGRESS)
 # Fields a reviewer edit may change; the rest of the record is the submitter's.
 REVIEW_EDIT_FIELDS = (
     "idea_type",
@@ -208,8 +215,8 @@ async def reverse_approval_decision(
             raise IdeaNotFoundError
         if idea.status not in REVERSIBLE_IDEA_STATUSES:
             raise IdeaValidationError(
-                "Decisions can be reversed only while the idea is in approval, rejected or "
-                "returned for correction."
+                "Decisions can be reversed only until the project charter is submitted. "
+                "This idea's project has already started."
             )
         task = await session.scalar(
             select(IdeaApprovalStage)
@@ -248,6 +255,23 @@ async def reverse_approval_decision(
             if idea.workflow_version_id
             else None
         )
+        project_removed = None
+        if idea.status in APPROVED_IDEA_STATUSES:
+            project = await session.scalar(
+                select(Project)
+                .where(Project.tenant_id == tenant_id, Project.idea_id == idea_id)
+                .with_for_update()
+            )
+            if project is not None:
+                if project.status != ProjectStatus.CHARTER_IN_PROGRESS.value:
+                    raise IdeaValidationError(
+                        "The project has already started, so the approval can no longer be "
+                        "reversed."
+                    )
+                # Opened automatically at approval and nothing is planned on it yet (milestones
+                # come with the submitted charter). It is opened again on re-approval.
+                project_removed = project.reference
+                await session.delete(project)
         now = await transaction_time(session)
         await reverse_decision(session, idea, version, task, admin_name, command.reason, now)
         idea.status = IdeaStatus.SUBMITTED
@@ -276,6 +300,7 @@ async def reverse_approval_decision(
                 "reversed_decision": previous_decision,
                 "decision_comment": task.decision_comment,
                 "idea_status_before": previous_status.value,
+                "project_removed": project_removed,
                 "reason": command.reason,
             },
         )

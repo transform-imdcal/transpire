@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRANSPIRE user manual demo</title>
+<meta name="claude:search" content="A demo of the TRANSPIRE Contributor user manual, showing the chapter on submitting an idea in three styles: a step-by-step web guide, searchable how-do-I task cards, and a printable PDF page layout with three cover page options. Each style uses real app screenshots with numbered red callouts. Also lists the proposed contents of the Contributor edition.">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0a1a33);--ink:light-dark(#18283D,#e8eef5);--muted:light-dark(#5b6878,#9fb0c3);
+--line:light-dark(#CDD7E1,#24395a);--panel:light-dark(#EFF4F8,#112442);--soft:light-dark(#EAF4FA,#0f2c4a);
+--blue:#0085CA;--red:#EF3340;--navy:#0D2E5E;--ok:light-dark(#287A4B,#6fd39a);--oksoft:light-dark(#E6F5EC,#12301f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:120px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Aptos,"Segoe UI Variable","Segoe UI",system-ui,-apple-system,sans-serif;overflow-x:clip}
+img{max-width:100%}
+a{color:var(--blue)}
+h1,h2,h3{line-height:1.08;letter-spacing:-.03em;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+/* top band */
+.top{background:var(--navy);color:#fff;padding:clamp(28px,5vw,56px) 0 0}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:end}
+.top h1{font-size:clamp(34px,5vw,52px);font-weight:780}
+.top p{color:#c9d7ea;max-width:56ch;margin:14px 0 0}
+.facts{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 28px}
+.facts span{border:1px solid #2f5186;border-radius:999px;padding:4px 12px;font-size:14px;color:#dce7f5}
+.hero{align-self:end;border-radius:10px 10px 0 0;overflow:hidden;box-shadow:0 -10px 40px #0006}
+.hero .shot{border-radius:0}
+@media(max-width:820px){.top .wrap{grid-template-columns:1fr}.hero{display:none}.facts{margin-bottom:24px}}
+/* tabs */
+.tabs{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.tabs .wrap{display:flex;gap:4px;overflow-x:auto}
+.tabs a{flex:none;display:flex;flex-direction:column;justify-content:center;min-height:60px;padding:8px 16px;text-decoration:none;color:var(--muted);border-bottom:3px solid transparent;font-weight:700}
+.tabs a small{font-weight:430;font-size:13px}
+.tabs a[aria-current=true]{color:var(--ink);border-color:var(--blue)}
+.tabs a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.view{display:none;padding:clamp(24px,4vw,48px) 0 64px}
+.view.on{display:block}
+.intro{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px 32px;align-items:end;margin-bottom:28px}
+.intro h2{font-size:clamp(26px,3.4vw,36px)}
+.intro p{margin:6px 0 0;color:var(--muted);max-width:62ch}
+.why{font-size:14px;background:var(--panel);border-radius:6px;padding:10px 14px;max-width:420px;color:var(--muted)}
+.why b{color:var(--ink)}
+/* screenshot + callouts */
+.shot{position:relative;overflow:hidden;border-radius:6px;background:#f8fafc;border:1px solid var(--line);font-size:15px}
+.shot>img{position:absolute;left:0;display:block;max-width:none}
+.mk{position:absolute;border:2px solid var(--red);border-radius:6px;box-shadow:0 0 0 3px #ef334026}
+.mk i{position:absolute;left:-.8em;top:-.8em;width:1.7em;height:1.7em;border-radius:50%;background:var(--red);color:#fff;font:700 .85em/1.7em system-ui,sans-serif;text-align:center;font-style:normal;box-shadow:0 1px 4px #0005}
+.mk.on{box-shadow:0 0 0 6px #ef334055}
+/* web guide */
+.chap{display:flex;gap:8px;overflow-x:auto;margin:0 0 32px;padding-bottom:4px}
+.chap a{flex:none;text-decoration:none;color:var(--ink);background:var(--panel);border-radius:999px;padding:8px 14px;font-size:14px;font-weight:600}
+.step{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:clamp(16px,3vw,36px);padding:32px 0;border-top:1px solid var(--line)}
+.step h3{font-size:clamp(22px,2.4vw,28px);margin-bottom:8px}
+.step .n{color:var(--blue);font-weight:780;font-size:14px;margin-bottom:6px}
+.step p{margin:0 0 14px;color:var(--muted)}
+ol.legend{list-style:none;padding:0;margin:0;display:grid;gap:2px}
+ol.legend li{display:grid;grid-template-columns:28px 1fr;gap:10px;padding:7px 8px;border-radius:6px;cursor:default}
+ol.legend li:hover,ol.legend li.on{background:var(--soft)}
+ol.legend b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font-size:13px}
+.tip{margin-top:14px;border-radius:6px;padding:10px 14px;background:var(--oksoft);font-size:15px}
+.tip b{color:var(--ok)}
+.side{position:sticky;top:96px;align-self:start}
+@media(max-width:860px){.step{grid-template-columns:1fr}.side{position:static}}
+/* cards */
+.search{display:flex;gap:10px;align-items:center;margin-bottom:24px}
+.search input{flex:1;max-width:520px;font:inherit;font-size:16px;padding:12px 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);min-height:48px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:20px}
+.card{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg);display:flex;flex-direction:column}
+.card .shot{border:0;border-bottom:1px solid var(--line);border-radius:0;font-size:13px}
+.card .body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:10px;flex:1}
+.card h3{font-size:20px}
+.card .who{font-size:13px;color:var(--muted)}
+.card ol{margin:0;padding-left:20px}
+.card li{margin:3px 0}
+.card a.more{margin-top:auto;font-weight:700;text-decoration:none;font-size:15px}
+.empty{color:var(--muted);display:none}
+/* pdf */
+.spread{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,3vw,40px);background:light-dark(#dfe6ee,#050f20);padding:clamp(16px,3vw,40px);border-radius:10px}
+@media(max-width:860px){.spread{grid-template-columns:1fr}}
+.sheet{container-type:inline-size;background:#fff;color:#18283D;aspect-ratio:210/297;box-shadow:0 6px 24px #0d2e5e33;position:relative;overflow:hidden}
+.pg{position:absolute;inset:0;padding:7cqw 8cqw 11cqw;display:flex;flex-direction:column;font-size:2.15cqw;line-height:1.5}
+.rh{display:flex;justify-content:space-between;font-size:1.7cqw;color:#667382;border-bottom:.2cqw solid #CDD7E1;padding-bottom:1.6cqw;margin-bottom:4cqw}
+.rh b{color:#0D2E5E}
+.ft{position:absolute;left:8cqw;right:8cqw;bottom:4.5cqw;display:flex;justify-content:space-between;font-size:1.6cqw;color:#667382}
+.bign{font-size:15cqw;font-weight:800;line-height:.8;color:#0085CA;letter-spacing:-.06em}
+.pg h2{font-size:6.4cqw;color:#0D2E5E;margin:2cqw 0 3cqw}
+.pg h3{font-size:3.6cqw;color:#0D2E5E;margin:0 0 2cqw;letter-spacing:-.02em}
+.pg p{margin:0 0 2.4cqw}
+.lead{font-size:2.5cqw;color:#3b4b60}
+.toc{list-style:none;padding:0;margin:3cqw 0;border-top:.2cqw solid #CDD7E1}
+.toc li{display:flex;gap:2cqw;padding:1.1cqw 0;border-bottom:.2cqw solid #e3e9ef}
+.toc li span:first-child{color:#0085CA;font-weight:700;width:5cqw}
+.toc li span:nth-child(2){flex:1}
+.box{background:#EAF4FA;border-radius:1cqw;padding:2.6cqw 3.4cqw;margin-top:2cqw}
+.box h4{margin:0 0 1cqw;font-size:2.4cqw;color:#0D2E5E}
+.box ul{margin:0;padding-left:3.4cqw}
+.sheet .shot{font-size:1.9cqw;border-color:#CDD7E1;border-radius:.8cqw;margin:1cqw 0 1.4cqw}
+.cap{font-size:1.75cqw;color:#667382;margin-bottom:2cqw}
+.cap b{color:#18283D}
+.pl{list-style:none;padding:0;margin:0 0 2cqw;display:grid;grid-template-columns:1fr 1fr;gap:.8cqw 3cqw;font-size:1.9cqw}
+.pl li{display:grid;grid-template-columns:3cqw 1fr;gap:1.2cqw}
+.pl b{display:inline-grid;place-items:center;width:2.8cqw;height:2.8cqw;border-radius:50%;background:#EF3340;color:#fff;font-size:1.6cqw}
+.ptip{border-left:.6cqw solid #287A4B;padding:1.2cqw 2.4cqw;background:#E6F5EC;font-size:1.9cqw;margin-top:auto}
+.pdfnote{margin-top:16px;color:var(--muted);font-size:14px}
+/* covers */
+.covers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.4vw,32px);background:light-dark(#dfe6ee,#050f20);padding:clamp(16px,3vw,40px);border-radius:10px;margin-bottom:12px}
+@media(max-width:900px){.covers{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.covers{grid-template-columns:1fr}}
+.covers figure{margin:0}
+.covers figcaption{margin-top:12px;font-size:15px;color:var(--ink)}
+.covers figcaption span{display:block;color:var(--muted);font-size:14px}
+.cv{position:absolute;inset:0;display:flex;flex-direction:column}
+.cv .art{position:relative;flex:1;padding:9cqw 9cqw 7cqw;display:flex;flex-direction:column;color:#fff;overflow:hidden}
+.cv .art>img.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:55% 20%}
+.cv .art>*{position:relative}
+.cv .lg{width:46cqw}
+.cv .kind{font-size:2.6cqw;font-weight:700;color:#7cc8f0;margin-top:auto}
+.cv h1{font-size:10.5cqw;line-height:.98;letter-spacing:-.045em;font-weight:800;margin:1.6cqw 0 2.4cqw}
+.cv .sub{font-size:3cqw;line-height:1.35;max-width:62cqw;opacity:.9}
+.cv .ed{font-size:2.1cqw;margin-top:3cqw;opacity:.75}
+.cv .grp{background:#fff;padding:5cqw 9cqw 5.5cqw;display:flex;flex-direction:column;align-items:center;gap:1.6cqw}
+.cv .grp img.d{width:38cqw}
+.cv .grp img.c{width:24cqw}
+.cv .grp hr{width:100%;border:0;border-top:.25cqw solid #CDD7E1;margin:1.2cqw 0 .4cqw}
+.cv .grp p{margin:0;font-size:1.9cqw;color:#667382;text-align:center;line-height:1.5}
+.c1 .art::after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(180deg,#071a3aaa 0%,#071a3a22 26%,#071a3add 52%,#071a3a 70%)}
+.c1 .art>*:not(.bg){z-index:2}
+.c2 .art{background:#fff;color:#0D2E5E}
+.c2 .kind{color:#0085CA;margin-top:7cqw}
+.c2 .sub{color:#3b4b60}
+.c2 .scr{position:absolute;left:30cqw;right:-14cqw;bottom:4cqw;height:27cqw;border-radius:1.6cqw;overflow:hidden;box-shadow:0 2cqw 6cqw #0d2e5e40;border:.3cqw solid #CDD7E1;background:#fff}
+.c2 .scr img{width:100%;display:block}
+.c2 .blk{position:absolute;left:20cqw;right:0;bottom:0;height:19cqw;background:#0085CA}
+.c2 .blk::before{content:"";position:absolute;left:-20cqw;width:20cqw;bottom:0;height:8cqw;background:#EF3340}
+.c3 .art{background:#0D2E5E}
+.c3 .flow{display:flex;justify-content:space-between;align-items:flex-start;margin:7cqw 0 2cqw;position:relative}
+.c3 .flow::before{content:"";position:absolute;left:4cqw;right:4cqw;top:4cqw;border-top:.4cqw dashed #4b77b3}
+.c3 .flow div{position:relative;display:flex;flex-direction:column;align-items:center;gap:1.4cqw;font-size:1.9cqw;width:15cqw;text-align:center;color:#c9d7ea}
+.c3 .flow b{width:8cqw;height:8cqw;border-radius:50%;border:.5cqw solid #0085CA;background:#0D2E5E;display:grid;place-items:center;font-size:2.6cqw;color:#fff}
+.c3 .flow div:first-child b{background:#EF3340;border-color:#EF3340}
+.c3 .flow div:first-child{color:#fff;font-weight:700}
+.c3 .ring{position:absolute;right:-22cqw;top:-18cqw;width:78cqw;height:78cqw;border-radius:50%;border:10cqw solid #0085CA;opacity:.35}
+.c3 .ring2{position:absolute;right:10cqw;top:9cqw;width:9cqw;height:9cqw;border-radius:50%;background:#EF3340;opacity:.9}
+/* outline */
+.outline{background:var(--panel);padding:clamp(28px,4vw,56px) 0}
+.outline h2{font-size:clamp(24px,3vw,32px);margin-bottom:6px}
+.outline>.wrap>p{color:var(--muted);margin:0 0 24px}
+.toc2{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:12px;list-style:none;padding:0;margin:0}
+.toc2 li{background:var(--bg);border-radius:6px;padding:14px 16px;border:1px solid var(--line)}
+.toc2 li.cur{border:2px solid var(--blue)}
+.toc2 b{display:block;font-size:17px}
+.toc2 span{font-size:14px;color:var(--muted)}
+.toc2 em{font-style:normal;font-size:12px;font-weight:700;color:var(--blue)}
+.foot{padding:20px 0 40px;color:var(--muted);font-size:14px}
+@media(prefers-reduced-motion:no-preference){.mk{transition:box-shadow .2s}}
+</style>
+</head>
+<body>
+
+<header class="top">
+ <div class="wrap">
+  <div>
+   <h1>TRANSPIRE user manual: Contributor edition</h1>
+   <p>A demo of one chapter, <b>Submitting an idea</b>, in three styles. All three use real screens with numbered callouts. The same text feeds the web guide and the PDF.</p>
+   <div class="facts"><span>For Contributors</span><span>Web + PDF</span><span>Real screenshots</span><span>English</span></div>
+  </div>
+  <div class="hero" id="hero"></div>
+ </div>
+</header>
+
+<nav class="tabs" aria-label="Demo styles">
+ <div class="wrap">
+  <a href="#web" data-v="web">A · Web guide<small>Read step by step</small></a>
+  <a href="#cards" data-v="cards">B · How do I…<small>Task cards with search</small></a>
+  <a href="#pdf" data-v="pdf">C · PDF pages<small>Print and share</small></a>
+ </div>
+</nav>
+
+<main class="wrap">
+
+ <section class="view" id="v-web">
+  <div class="intro">
+   <div><h2>Submitting an idea</h2><p>Six steps, from Home to tracking your idea after you submit it. Hover a number to find it on the screen.</p></div>
+   <div class="why"><b>Best for:</b> first-time Contributors who read the whole chapter once. This would live in the Learning Center at <code>/learn/manual</code>.</div>
+  </div>
+  <div class="chap" id="chap"></div>
+  <div id="steps"></div>
+ </section>
+
+ <section class="view" id="v-cards">
+  <div class="intro">
+   <div><h2>How do I…</h2><p>One question per card: a close-up of the screen and three steps. Search narrows the list.</p></div>
+   <div class="why"><b>Best for:</b> people who already know the basics and want one answer fast. These cards can also open from a “?” on each screen later.</div>
+  </div>
+  <div class="search"><input id="q" type="search" placeholder="Search, for example “draft” or “saving”" aria-label="Search the task cards"></div>
+  <div class="grid" id="cards"></div>
+  <p class="empty" id="none">No card matches. Try another word.</p>
+ </section>
+
+ <section class="view" id="v-pdf">
+  <div class="intro">
+   <div><h2>The PDF, two pages of chapter 2</h2><p>A4 pages with a running header, figure numbers and page numbers. They come from the same text and screenshots as the web guide.</p></div>
+   <div class="why"><b>Best for:</b> training sessions, onboarding packs and sending by email. The full Contributor PDF would be about 24 pages.</div>
+  </div>
+  <h3 id="covers" style="font-size:22px;margin:0 0 6px">Cover: three options</h3>
+  <p style="color:var(--muted);margin:0 0 16px">Every option keeps the same group footer: Dishman Carbogen Amcis over Carbogen Amcis, a rule, then the two credit lines.</p>
+  <div class="covers">
+   <figure><div class="sheet c1"><div class="cv">
+    <div class="art"><img class="bg" src="img/cover-hall.jpg" alt="">
+     <img class="lg" src="img/transpire-white.png" alt="TRANSPIRE">
+     <div class="kind">User manual</div>
+     <h1>Contributor Guide</h1>
+     <div class="sub">How to share, submit and follow your improvement ideas</div>
+     <div class="ed">Version 1.0 · December 2026</div></div>
+    <div class="grp"><img class="d" src="img/dishman.png" alt="Dishman Carbogen Amcis"><img class="c" src="img/cgam.jpg" alt="Carbogen Amcis"><hr><p>Powered by Operational Excellence<br>Sponsored by IT and Communications Department</p></div>
+   </div></div><figcaption><b>1 · Night hall</b><span>The app’s own brand artwork. It matches the sign-in screen and the launch film.</span></figcaption></figure>
+
+   <figure><div class="sheet c2"><div class="cv">
+    <div class="art"><img class="lg" src="img/transpire.png" alt="TRANSPIRE">
+     <div class="kind">User manual</div>
+     <h1>Contributor Guide</h1>
+     <div class="sub">How to share, submit and follow your improvement ideas</div>
+     <div class="ed">Version 1.0 · December 2026</div>
+     <div class="blk"></div>
+     <div class="scr"><img src="img/home.jpg" alt=""></div></div>
+    <div class="grp"><img class="d" src="img/dishman.png" alt="Dishman Carbogen Amcis"><img class="c" src="img/cgam.jpg" alt="Carbogen Amcis"><hr><p>Powered by Operational Excellence<br>Sponsored by IT and Communications Department</p></div>
+   </div></div><figcaption><b>2 · White with a real screen</b><span>Bright and practical. It shows the app straight away and prints cheaply.</span></figcaption></figure>
+
+   <figure><div class="sheet c3"><div class="cv">
+    <div class="art"><div class="ring"></div><div class="ring2"></div>
+     <img class="lg" src="img/transpire-white.png" alt="TRANSPIRE">
+     <div class="kind">User manual</div>
+     <h1>Contributor Guide</h1>
+     <div class="sub">How to share, submit and follow your improvement ideas</div>
+     <div class="flow"><div><b>1</b>Your idea</div><div><b>2</b>Approval</div><div><b>3</b>Charter</div><div><b>4</b>Project</div><div><b>5</b>Results</div></div>
+     <div class="ed">Version 1.0 · December 2026</div></div>
+    <div class="grp"><img class="d" src="img/dishman.png" alt="Dishman Carbogen Amcis"><img class="c" src="img/cgam.jpg" alt="Carbogen Amcis"><hr><p>Powered by Operational Excellence<br>Sponsored by IT and Communications Department</p></div>
+   </div></div><figcaption><b>3 · Life cycle</b><span>The flat circle motif from the explainer film. The idea’s path is the picture, and “Your idea” is lit red.</span></figcaption></figure>
+  </div>
+  <p class="pdfnote" style="margin-bottom:36px">The Admin and Approver editions would change only the title and the colour of the lit circle.</p>
+  <h3 style="font-size:22px;margin:0 0 16px">Inside pages</h3>
+  <div class="spread">
+   <div class="sheet"><div class="pg">
+    <div class="rh"><b>TRANSPIRE Contributor Guide</b><span>Chapter 2</span></div>
+    <div class="bign">2</div>
+    <h2>Submitting an idea</h2>
+    <p class="lead">You can describe an improvement in four short steps. TRANSPIRE saves it as a draft as you go, sends it to the right approvers, and keeps you updated.</p>
+    <h3 style="margin-top:2cqw">In this chapter</h3>
+    <ul class="toc" id="ptoc"></ul>
+    <div class="box"><h4>Before you start, have ready</h4><ul>
+     <li>The problem you saw, with a number if you have one</li>
+     <li>What you would change, and the result you expect</li>
+     <li>A rough saving or cost, if you know it</li>
+     <li>Any photos or files that support it</li></ul></div>
+    <div class="ft"><span>Version 1.0 · December 2026</span><span>7</span></div>
+   </div></div>
+   <div class="sheet"><div class="pg">
+    <div class="rh"><b>2 · Submitting an idea</b><span>2.2 Choose the type and area</span></div>
+    <h3>2.2 Choose the type and area</h3>
+    <p>Step 1 of the form asks what kind of idea it is. A <b>Kaizen</b> is a quick, local improvement your team can try within the current process. A <b>Project</b> is a bigger change that needs a plan, investment or several teams.</p>
+    <div id="pfig"></div>
+    <div class="cap"><b>Figure 2.2</b> Step 1, Type &amp; category, with a Project selected</div>
+    <ol class="pl" id="plegend"></ol>
+    <p>Then choose the <b>area of improvement</b>: a category first, then a subcategory from the list that opens. Both are required before you continue.</p>
+    <div class="ptip"><b>Tip.</b> Choose by the size of the change, not by how good the idea is. Small ideas are welcome.</div>
+    <div class="ft"><span>TRANSPIRE Contributor Guide</span><span>9</span></div>
+   </div></div>
+  </div>
+  <p class="pdfnote">In the real manual a “Download PDF” button sits in the title bar of the web guide, so both are always the same version.</p>
+ </section>
+
+</main>
+
+<section class="outline">
+ <div class="wrap">
+  <h2>Proposed contents of the Contributor edition</h2>
+  <p>The demo above is chapter 2. Each chapter is a web page and a section of the PDF.</p>
+  <ol class="toc2" id="outline"></ol>
+ </div>
+</section>
+<div class="wrap foot">Screenshots are from the TRANSPIRE test workspace with sample data (Asha Contributor, sample QC idea), taken 10 Dec 2026.</div>
+
+<script>
+{
+const H={'home':900,'s1-project-filled':972,'s2-business-10':1296,'s3-impact-quality':1670,'s4-review':2090,'x-inbox':900};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// region [x0,y0,w,h]; marks [[x,y,w,h], ...]
+function shot(img,reg,marks=[],id=''){
+ const [x0,y0,w,h]=reg;
+ const m=marks.map((r,i)=>`<div class="mk" data-k="${id}-${i}" style="left:${(r[0]-x0)/w*100}%;top:${(r[1]-y0)/h*100}%;width:${r[2]/w*100}%;height:${r[3]/h*100}%"><i>${i+1}</i></div>`).join('');
+ return `<div class="shot" style="aspect-ratio:${w}/${h}"><img src="img/${img}.jpg" alt="" loading="lazy" style="width:${1600/w*100}%;left:${-x0/w*100}%;top:${-y0/h*100}%">${m}</div>`;
+}
+
+const steps=[
+ {id:'home',t:'Start from Home',img:'home',reg:[0,0,1600,900],
+  p:'Home shows what needs you next: drafts to finish and ideas sent back for changes. Everything else is in the menu on the left.',
+  m:[[[12,69,223,43],'Submit an idea starts a new idea from any page'],
+     [[1288,404,140,37],'Resume draft picks up where you left off'],
+     [[1359,689,168,41],'Edit and resubmit appears when an approver asks for changes'],
+     [[13,368,221,40],'Inbox lists your ideas under approval'],
+     [[13,537,221,40],'Learning Center has this guide and the videos']]},
+ {id:'type',t:'Choose the type and area',img:'s1-project-filled',reg:[0,0,1600,820],
+  p:'Step 1 of 4. Say whether it is a Kaizen or a Project, then pick the area it improves.',
+  m:[[[1284,12,180,44],'How to submit replays the tour or plays the video'],
+     [[308,77,1232,61],'The four steps. The blue one is where you are.'],
+     [[329,269,589,82],'Kaizen: a quick, local fix your team can try now'],
+     [[930,269,589,82],'Project: needs a plan, investment or several teams'],
+     [[346,432,308,48],'For a Project, also pick its category and subtype'],
+     [[329,639,1190,48],'Area of improvement: category, then subcategory'],
+     [[1164,746,129,44],'Save draft keeps your work. You can leave and come back.']],
+  tip:'Choose by the size of the change, not by how good the idea is.'},
+ {id:'details',t:'Describe the problem and the fix',img:'s2-business-10',reg:[0,150,1600,1130],
+  p:'Step 2 of 4. This is what approvers read first, so be specific.',
+  m:[[[329,299,1190,48],'Title: say the outcome, up to 120 characters'],
+     [[329,486,1190,119],'The tip box: cover what, when, where, who, which and how'],
+     [[329,680,585,215],'Problem statement: what happens today'],
+     [[934,680,585,215],'Proposed actions: what should change, and why it is worth it'],
+     [[330,1065,429,48],'Current state, with its unit (min, %, kg…)'],
+     [[935,1065,429,48],'Target state, in the same unit']],
+  tip:'Use numbers. “About 1 in 5 batches” is clearer than “often”.'},
+ {id:'impact',t:'Show the impact',img:'s3-impact-quality',reg:[0,190,1600,1440],
+  p:'Step 3 of 4. Pick what the idea improves and add rough figures. Leave an amount at zero if you don’t know it.',
+  m:[[[329,269,1190,116],'Pick every area it improves: Safety, Quality, Delivery, Cost, Productivity'],
+     [[329,459,1190,144],'Say in a line or two how it helps'],
+     [[329,836,383,102],'Annual saving'],
+     [[732,836,383,102],'Annual cost avoidance'],
+     [[1136,836,383,102],'Investment required'],
+     [[329,990,1190,78],'Payback is worked out for you'],
+     [[308,1357,1232,178],'Attach photos or files (optional)']]},
+ {id:'review',t:'Check and submit',img:'s4-review',reg:[0,1460,1600,600],
+  p:'Step 4 of 4. A summary of everything you entered. A green “Ready to submit” banner at the top means nothing is missing.',
+  m:[[[1445,1509,74,44],'Edit on any section takes you back to that step'],
+     [[308,1639,1232,315],'Who will approve it, and their target time'],
+     [[502,2004,703,20],'Your idea ID. Quote it if you ask about the idea.'],
+     [[1383,1992,140,44],'Submit idea sends it for approval']],
+  tip:'Not ready? Leave the page. Your draft stays on Home.'},
+ {id:'track',t:'Track it and respond',img:'x-inbox',reg:[0,0,1600,500],
+  p:'After you submit, follow your idea in the Inbox. You also get an email at each decision.',
+  m:[[[928,69,301,81],'Ideas under approval: how many of yours are in review'],
+     [[1239,69,301,81],'Needs correction: ideas sent back to you'],
+     [[776,373,300,74],'The approver’s note says what to change'],
+     [[1107,397,155,29],'Status of each idea'],
+     [[1449,391,76,43],'Edit, make the changes, then resubmit']]}
+];
+
+const cards=[
+ {t:'Kaizen or Project?',img:'s1-project-filled',reg:[308,200,1232,318],m:[[329,269,589,82],[930,269,589,82]],
+  s:['Choose <b>Kaizen</b> for a quick fix your team can try now.','Choose <b>Project</b> if it needs a plan, money or several teams.','For a Project, also pick its category and subtype.'],go:'type',k:'type kind project kaizen lean six sigma'},
+ {t:'Write a problem statement approvers understand',img:'s2-business-10',reg:[308,470,1232,440],m:[[329,486,1190,119],[329,680,585,215]],
+  s:['Say what goes wrong, when, where and who it affects.','Add a number: how often, how long, how many.','Keep it under 600 characters.'],go:'details',k:'problem statement describe what when where'},
+ {t:'Save now, finish later',img:'home',reg:[300,340,1300,280],m:[[1288,404,140,37]],
+  s:['Press <b>Save draft</b> at the bottom of any step.','Leave the page whenever you like.','Open Home and press <b>Resume draft</b>.'],go:'home',k:'draft save later resume continue'},
+ {t:'Enter savings and investment',img:'s3-impact-quality',reg:[308,750,1232,340],m:[[329,836,383,102],[1136,836,383,102],[329,990,1190,78]],
+  s:['Enter the yearly saving and any cost you avoid.','Enter the investment needed, if any.','Payback is worked out for you.'],go:'impact',k:'saving money investment payback cost rupees'},
+ {t:'See who will approve my idea',img:'s4-review',reg:[308,1630,1232,330],m:[[308,1639,1232,315]],
+  s:['Go to step 4, Review &amp; submit.','“Who will approve it” lists each stage.','Each stage shows its target time in business days.'],go:'review',k:'approver approve who route stage'},
+ {t:'Fix an idea sent back to me',img:'x-inbox',reg:[230,240,1330,180],m:[[776,373,300,74],[1449,391,76,43]],
+  s:['Open <b>Inbox</b>. The idea shows <b>Needs correction</b>.','Read the note under Current position.','Press <b>Edit</b>, make the changes and resubmit.'],go:'track',k:'correction sent back returned edit resubmit inbox'}
+];
+
+const outline=[
+ ['1','Getting started','Sign in, Home, the menu, your profile','~4 pages'],
+ ['2','Submitting an idea','Type, details, impact, review, track','~8 pages',1],
+ ['3','Following your ideas','Inbox, statuses, corrections, emails','~4 pages'],
+ ['4','After approval','Charter, project, milestones, updates','~4 pages'],
+ ['5','Recognition','Endorsements, leaderboard, certificates','~2 pages'],
+ ['6','Quick answers','FAQ and glossary (Kaizen, CAPEX, FY…)','~2 pages']
+];
+
+// web guide
+document.getElementById('chap').innerHTML=steps.map((s,i)=>`<a href="#web-${s.id}">${i+1}. ${s.t}</a>`).join('');
+document.getElementById('steps').innerHTML=steps.map((s,i)=>`<article class="step" id="web-${s.id}">
+ <div>${shot(s.img,s.reg,s.m.map(x=>x[0]),s.id)}</div>
+ <div class="side"><div class="n">Step ${i+1} of ${steps.length}</div><h3>${s.t}</h3><p>${s.p}</p>
+ <ol class="legend">${s.m.map((x,j)=>`<li data-k="${s.id}-${j}"><b>${j+1}</b><span>${x[1]}</span></li>`).join('')}</ol>
+ ${s.tip?`<div class="tip"><b>Tip.</b> ${s.tip}</div>`:''}</div></article>`).join('');
+document.getElementById('steps').addEventListener('mouseover',e=>{
+ const li=e.target.closest('li[data-k],.mk');
+ document.querySelectorAll('#steps .on').forEach(x=>x.classList.remove('on'));
+ if(li)document.querySelectorAll(`#steps [data-k="${li.dataset.k}"]`).forEach(x=>x.classList.add('on'));
+});
+
+// hero
+document.getElementById('hero').innerHTML=shot('s1-project-filled',[0,0,1600,820],[[329,269,589,82],[930,269,589,82]],'hero');
+
+// cards
+const cardsEl=document.getElementById('cards');
+cardsEl.innerHTML=cards.map((c,i)=>`<article class="card" data-s="${esc((c.t+' '+c.k).toLowerCase())}">
+ ${shot(c.img,c.reg,c.m,'c'+i)}
+ <div class="body"><div class="who">Contributor · Submitting an idea</div><h3>${c.t}</h3>
+ <ol>${c.s.map(x=>`<li>${x}</li>`).join('')}</ol>
+ <a class="more" href="#web-${c.go}">Open the full step →</a></div></article>`).join('');
+document.getElementById('q').addEventListener('input',e=>{
+ const q=e.target.value.trim().toLowerCase();let n=0;
+ for(const c of cardsEl.children){const ok=!q||c.dataset.s.includes(q);c.style.display=ok?'':'none';n+=ok}
+ document.getElementById('none').style.display=n?'none':'block';
+});
+
+// pdf
+document.getElementById('ptoc').innerHTML=[['2.1','Start from Home',8],['2.2','Choose the type and area',9],['2.3','Describe the problem and the fix',10],['2.4','Show the impact',11],['2.5','Check and submit',12],['2.6','Track it and respond',13]]
+ .map(r=>`<li><span>${r[0]}</span><span>${r[1]}</span><span>${r[2]}</span></li>`).join('');
+const s1=steps[1];
+document.getElementById('pfig').innerHTML=shot(s1.img,s1.reg,s1.m.map(x=>x[0]),'p');
+document.getElementById('plegend').innerHTML=s1.m.map((x,j)=>`<li><b>${j+1}</b><span>${x[1]}</span></li>`).join('');
+
+// outline
+document.getElementById('outline').innerHTML=outline.map(o=>`<li class="${o[4]?'cur':''}"><em>Chapter ${o[0]}${o[4]?' · shown above':''}</em><b>${o[1]}</b><span>${o[2]} · ${o[3]}</span></li>`).join('');
+
+// routing
+function route(){
+ const h=location.hash.slice(1);
+ const v=h.startsWith('web-')?'web':h==='covers'?'pdf':(['web','cards','pdf'].includes(h)?h:'web');
+ document.querySelectorAll('.view').forEach(x=>x.classList.toggle('on',x.id==='v-'+v));
+ document.querySelectorAll('.tabs a').forEach(a=>a.setAttribute('aria-current',a.dataset.v===v));
+ if(h.startsWith('web-')||h==='covers')document.getElementById(h)?.scrollIntoView();
+}
+addEventListener('hashchange',route);route();
+}
+</script>
+</body>
+</html>

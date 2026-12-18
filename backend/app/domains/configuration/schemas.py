@@ -54,6 +54,15 @@ def _check_hr_names(values: list[str] | None) -> list[str] | None:
     return cleaned
 
 
+def _check_country(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = " ".join(value.split())
+    if cleaned and len(cleaned) < 2:
+        raise ValueError("Enter the country's name, e.g. India.")
+    return cleaned
+
+
 class ConfigurationItemCreate(BaseModel):
     code: str = Field(min_length=2, max_length=80, pattern=r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
     name: str = Field(min_length=2, max_length=160)
@@ -66,10 +75,13 @@ class ConfigurationItemCreate(BaseModel):
     short_code: str | None = None
     # Sites only: HR locations that place people here, exact or patterns such as neou_*.
     hr_names: list[str] = Field(default_factory=list, max_length=MAX_HR_NAMES * 2)
+    # Sites only: the country, for department-head rules.
+    country: str | None = Field(default=None, max_length=80)
 
     _guidance = field_validator("guidance")(_check_guidance)
     _short_code = field_validator("short_code")(_check_short_code)
     _hr_names = field_validator("hr_names")(_check_hr_names)
+    _country = field_validator("country")(_check_country)
 
 
 class ConfigurationItemUpdate(BaseModel):
@@ -81,10 +93,13 @@ class ConfigurationItemUpdate(BaseModel):
     applies_to_all_sites: bool | None = None
     short_code: str | None = None
     hr_names: list[str] | None = Field(default=None, max_length=MAX_HR_NAMES * 2)
+    # Sites only. An empty string clears it.
+    country: str | None = Field(default=None, max_length=80)
 
     _guidance = field_validator("guidance")(_check_guidance)
     _short_code = field_validator("short_code")(_check_short_code)
     _hr_names = field_validator("hr_names")(_check_hr_names)
+    _country = field_validator("country")(_check_country)
 
 
 class ConfigurationItemSummary(BaseModel):
@@ -100,6 +115,7 @@ class ConfigurationItemSummary(BaseModel):
     sort_order: int
     guidance: dict[str, object]
     hr_names: list[str] = Field(default_factory=list)
+    country: str | None = None
 
 
 class SiteGroupCommand(BaseModel):
@@ -131,7 +147,9 @@ class SiteGroupResult(BaseModel):
 
 
 StageSource = Literal["dynamic", "group", "person"]
-DynamicRelationship = Literal["reporting_manager", "hod"]
+# hod: the HR file's HoD column (in practice the functional head). department_head: the head
+# kept on Approvals → Department heads, for the submitter's department or a named one.
+DynamicRelationship = Literal["reporting_manager", "hod", "department_head"]
 # any: first approver decides. round_robin: one approver, in rotation.
 # all_sequential: everyone, one after another. all_parallel: everyone, at the same time.
 StageMode = Literal["any", "round_robin", "all_sequential", "all_parallel"]
@@ -150,6 +168,9 @@ class WorkflowStageCreate(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     source: StageSource = "group"
     relationship: DynamicRelationship | None = None
+    # Department head steps only: a named department (e.g. Finance); empty means the
+    # submitter's own department.
+    department_id: uuid.UUID | None = None
     group_id: uuid.UUID | None = None
     assignee_membership_id: uuid.UUID | None = None
     mode: StageMode = "any"
@@ -175,7 +196,11 @@ class WorkflowStageCreate(BaseModel):
     @model_validator(mode="after")
     def complete_for_source(self) -> "WorkflowStageCreate":
         if self.source == "dynamic" and self.relationship is None:
-            raise ValueError(f"{self.name}: choose Reporting manager or Head of department.")
+            raise ValueError(
+                f"{self.name}: choose Reporting manager, Functional head or Department head."
+            )
+        if self.relationship != "department_head" or self.source != "dynamic":
+            self.department_id = None
         if self.source == "dynamic":
             # Reporting manager and HoD steps are always skipped when nobody is found.
             self.on_unresolved = "skip"

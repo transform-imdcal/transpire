@@ -5,9 +5,9 @@ import Image from "next/image";
 import { BetaTag } from "@/components/ui/beta-tag";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { TenantLink as Link } from "@/components/app/tenant-link";
-import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
+import { currentTenantPath } from "@/lib/tenant-routing";
 import { apiRequest, type SessionIdentity } from "@/lib/api";
-import { adminHome, isAdminRoute, visibleAdminGroups, type AdminRoute } from "@/components/admin/admin-nav";
+import { adminHome, isActivePage, isAdminRoute, visibleAdminGroups, type AdminRoute } from "@/components/admin/admin-nav";
 import { canContribute, isWorkspaceAdmin } from "@/lib/roles";
 import { GuidedTour, startTour, useTour } from "@/components/ui/guided-tour";
 import { platformTourSteps, PLATFORM_TOUR_VERSION } from "./platform-tour";
@@ -95,7 +95,7 @@ export function AppSidebar({ session, active }: { session: SessionIdentity; acti
         <Link className={styles.back} href="/home" aria-label="Back to workspace" data-tip="Back to workspace"><ArrowLeft size={18} aria-hidden="true" /><span>Back to workspace</span></Link>
         <nav className={styles.nav} aria-label="Administration">
           {visibleAdminGroups(session).map((group) => <NavGroup key={group.label} label={group.label}>
-            {group.pages.map(({ route, href, label, Icon }) => <NavItem key={route} href={href} icon={<Icon size={18} />} label={label} active={active === route} />)}
+            {group.pages.map((page) => <NavItem key={page.route} href={page.href} icon={<page.Icon size={18} />} label={page.label} active={isActivePage(page, active)} />)}
           </NavGroup>)}
         </nav>
       </> : <>
@@ -147,20 +147,20 @@ function NavItem({ href, icon, label, active, badge, ariaLabel, tour }: { href: 
 }
 
 function AccountMenu({ session, active, placement }: { session: SessionIdentity; active: boolean; placement: "sidebar" | "bar" }) {
-  const router = useRouter();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const firstItem = useRef<HTMLAnchorElement>(null);
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-  const [displayName, setDisplayName] = useState(session.user.display_name);
+  const [nameOverride, setNameOverride] = useState<{ userId: string; displayName: string } | null>(null);
+  const displayName = nameOverride?.userId === session.user.id ? nameOverride.displayName : session.user.display_name;
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
 
   useEffect(() => {
-    const updateName = (event: Event) => setDisplayName((event as CustomEvent<{ displayName: string }>).detail.displayName);
+    const updateName = (event: Event) => setNameOverride({ userId: session.user.id, displayName: (event as CustomEvent<{ displayName: string }>).detail.displayName });
     window.addEventListener("transpire:profile-updated", updateName);
     return () => window.removeEventListener("transpire:profile-updated", updateName);
-  }, []);
+  }, [session.user.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -181,12 +181,14 @@ function AccountMenu({ session, active, placement }: { session: SessionIdentity;
   const signOut = async () => {
     setSigningOut(true);
     try { await apiRequest("/auth/logout", { method: "POST" }); }
-    finally { router.replace("/sign-in"); }
+    // A full page load, not a client-side route change: nothing held in memory for this account
+    // (photo, name, cached lists) may carry over to whoever signs in next.
+    finally { window.location.replace(currentTenantPath("/sign-in")); }
   };
 
   return <div className={styles.account} data-placement={placement} ref={root}>
     <button ref={trigger} type="button" data-tour={placement === "sidebar" ? "account" : undefined} className={styles.accountTrigger} data-active={active} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((current) => !current)} data-tip={displayName}>
-      <ProfileAvatar name={displayName} />
+      <ProfileAvatar name={displayName} userId={session.user.id} />
       <span className={styles.accountText}><strong>{displayName}</strong><small>{session.user.email}</small></span>
       <ChevronsUpDown className={styles.accountChevron} size={15} aria-hidden="true" />
     </button>

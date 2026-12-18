@@ -179,7 +179,7 @@ export function ProfileWorkspace() {
       {previewing ? <p className={styles.previewBanner} role="status"><Eye size={16} aria-hidden="true" />This is exactly what colleagues see when they open your profile.</p> : null}
       {publicView ? <>
         <ProfileHeader profile={publicView}
-          photo={previewing ? undefined : <span className={styles.photoWrap}><ProfileAvatar name={profile.display_name} size="large" hasPhoto={profile.has_photo} /><button type="button" className={styles.photoEdit} aria-label="Change photo" onClick={() => openTab("settings")}><Camera size={15} aria-hidden="true" /></button></span>}
+          photo={previewing ? undefined : <span className={styles.photoWrap}><ProfileAvatar name={profile.display_name} userId={session.user.id} size="large" hasPhoto={profile.has_photo} /><button type="button" className={styles.photoEdit} aria-label="Change photo" onClick={() => openTab("settings")}><Camera size={15} aria-hidden="true" /></button></span>}
           signedInText={previewing ? undefined : overview?.last_signed_in_at ? `Signed in ${signedInAt(overview.last_signed_in_at)}` : undefined}
           actions={previewing ? null : <button type="button" className={styles.secondary} onClick={() => openTab("settings")}><Pencil size={15} aria-hidden="true" />Edit details</button>} />
         <Contribution profile={publicView} privateSavings={!previewing && overview?.savings_lakhs != null ? { lakhs: overview.savings_lakhs, isPublic: overview.savings_public } : undefined} />
@@ -194,7 +194,7 @@ export function ProfileWorkspace() {
     {tab === "settings" ? <form className={styles.settings} onSubmit={(event) => event.preventDefault()}>
       <SectionCard icon={<UserRound size={17} />} title="Details">
         <div className={styles.identity}>
-          <div className={styles.profileHeader}><ProfileAvatar name={draft.name || profile.display_name} size="large" hasPhoto={profile.has_photo} /><div><strong>{draft.name || profile.display_name}</strong><div className={styles.photoActions}><label><Camera size={16} />{profile.has_photo ? "Replace photo" : "Add photo"}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void uploadPhoto(event.target.files?.[0]); event.target.value = ""; }} /></label>{profile.has_photo ? <button type="button" onClick={() => void removePhoto()} disabled={Boolean(busy)}><Trash2 size={16} />Remove</button> : null}</div><small>JPEG, PNG or WebP, up to 2 MB.</small></div></div>
+          <div className={styles.profileHeader}><ProfileAvatar name={draft.name || profile.display_name} userId={session.user.id} size="large" hasPhoto={profile.has_photo} /><div><strong>{draft.name || profile.display_name}</strong><div className={styles.photoActions}><label><Camera size={16} />{profile.has_photo ? "Replace photo" : "Add photo"}<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { void uploadPhoto(event.target.files?.[0]); event.target.value = ""; }} /></label>{profile.has_photo ? <button type="button" onClick={() => void removePhoto()} disabled={Boolean(busy)}><Trash2 size={16} />Remove</button> : null}</div><small>JPEG, PNG or WebP, up to 2 MB.</small></div></div>
           <div className={styles.fields}>
             {profile.name_from_hr
               ? <div className={styles.readOnly}><span>Name</span><strong>{profile.display_name}</strong><small>From the HR directory</small></div>

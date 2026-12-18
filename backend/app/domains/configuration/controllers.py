@@ -181,6 +181,7 @@ def _item_summary(
         sort_order=item.sort_order,
         guidance=item.guidance,
         hr_names=list(item.hr_names or []),
+        country=item.country,
     )
 
 
@@ -286,11 +287,14 @@ async def create_item(
             short_code = command.short_code or default_short_code(command.name, taken)
         elif command.short_code:
             raise ConfigurationConflictError("Reference codes are only for sites.")
+        if command.country and kind != "site":
+            raise ConfigurationConflictError("Only sites have a country.")
         item = ConfigurationItem(
             tenant_id=tenant_id,
             kind=kind,
             code=command.code,
             short_code=short_code,
+            country=(command.country or None) if kind == "site" else None,
             name=command.name,
             parent_id=command.parent_id if kind != "department" else None,
             applies_to_all_sites=command.applies_to_all_sites if kind == "department" else False,
@@ -364,6 +368,12 @@ async def update_item(
             )
         elif kind != "department" and (site_ids is not None or applies_to_all_sites is not None):
             raise ConfigurationConflictError("Site scope is only available for departments.")
+        if "country" in values:
+            country = values.pop("country")
+            if country is not None:
+                if kind != "site":
+                    raise ConfigurationConflictError("Only sites have a country.")
+                item.country = country or None
         short_code = values.pop("short_code", None)
         if short_code is not None and short_code != item.short_code:
             if kind != "site":
@@ -681,8 +691,9 @@ async def publish_workflow_version(
         if not fixed_keys or any(not set(path) & fixed_keys for path in paths):
             raise ConfigurationConflictError(
                 "Every route needs at least one step with a fixed approver (a person or an "
-                "approver group), in each branch of every condition. Reporting manager and HoD "
-                "steps are skipped when they cannot be found, so a route of only those steps "
+                "approver group), in each branch of every condition. Reporting manager, functional "
+                "head and department head steps are skipped when nobody is found, so a route of "
+                "only those steps "
                 "could approve an idea with nobody reviewing it."
             )
         for stage in version.stages:

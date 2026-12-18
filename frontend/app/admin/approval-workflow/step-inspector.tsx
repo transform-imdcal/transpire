@@ -24,6 +24,8 @@ type InspectorProps = {
   stage: BuilderStage;
   placement: StepPlacement;
   groups: GroupOption[];
+  /** Departments a Department head step can name. */
+  departments: { value: string; label: string }[];
   readOnly: boolean;
   onChange: (stage: BuilderStage) => void;
   onMove: (direction: -1 | 1) => void;
@@ -45,7 +47,7 @@ export function CloseButton({ onClose }: { onClose?: () => void }) {
 }
 
 /** The few settings a step can have. Deliberately small: type, who, mode, timing, fallback. */
-export function StepInspector({ stage, placement, groups, readOnly, onChange, onMove, onToggleParallel, onRemove, onClose }: InspectorProps) {
+export function StepInspector({ stage, placement, groups, departments, readOnly, onChange, onMove, onToggleParallel, onRemove, onClose }: InspectorProps) {
   const { label, levelSize, canMoveBack, canMoveForward, canRunInParallel, count } = placement;
   const inRow = levelSize > 1;
   const set = (patch: Partial<BuilderStage>) => onChange({ ...stage, ...patch });
@@ -101,13 +103,17 @@ export function StepInspector({ stage, placement, groups, readOnly, onChange, on
         : { assignee_membership_id: null, assignee_name: null })} /> : null}
 
       {stage.source === "dynamic" ? <div className={styles.setting}>
-        <span className={styles.settingLabel}>Approver, from the HR file</span>
+        <span className={styles.settingLabel}>Approver, worked out for each submitter</span>
         <div className={styles.choiceList} role="radiogroup" aria-label="Dynamic approver">
           {(Object.keys(relationshipLabels) as Relationship[]).map((key) => <label key={key} className={styles.choice} data-checked={stage.relationship === key}>
             <input type="radio" name="relationship" checked={stage.relationship === key} onChange={() => set({ relationship: key, name: !stage.name || Object.values(relationshipLabels).some((label) => label.title === stage.name) ? relationshipLabels[key].title : stage.name })} />
             <span><strong>{relationshipLabels[key].title}</strong><small>{relationshipLabels[key].detail}</small></span>
           </label>)}
         </div>
+        {stage.relationship === "department_head" ? <>
+          <SelectField id="step-department" name="department_id" label="Head of which department" value={stage.department_id ?? ""} options={[{ value: "", label: "The submitter's department", description: "Each idea goes to the head of its submitter's department" }, ...departments.map((department) => ({ value: department.value, label: department.label, description: "Always this department, e.g. Finance" }))]} onChange={(value) => set({ department_id: value || null })} />
+          <p className={styles.hint}>The rule for the submitter&apos;s site is used first, then their country&apos;s, then the group&apos;s. <Link href="/admin/department-heads">Manage department heads</Link></p>
+        </> : null}
       </div> : null}
 
       {stage.source === "group" ? <>
@@ -134,7 +140,7 @@ export function StepInspector({ stage, placement, groups, readOnly, onChange, on
         <input id="step-sla" type="number" min={1} max={8760} value={stage.sla_hours} onChange={(event) => set({ sla_hours: Number(event.target.value) })} />
       </div>
 
-      {stage.source === "dynamic" ? <p className={styles.hint}>Skipped when the submitter has no {stage.relationship === "hod" ? "head of department" : "reporting manager"} in the HR sources, or is that person.</p> : <div className={styles.setting}>
+      {stage.source === "dynamic" ? <p className={styles.hint}>{stage.relationship === "department_head" ? "Skipped when no department head rule covers the submitter, or the submitter is the head." : `Skipped when the submitter has no ${stage.relationship === "hod" ? "functional head" : "reporting manager"} in the HR sources, or is that person.`}</p> : <div className={styles.setting}>
         <SelectField id="step-unresolved" name="on_unresolved" label="If no approver is found" value={stage.on_unresolved} onChange={(value) => set({ on_unresolved: value as UnresolvedRule })} options={(Object.keys(unresolvedLabels) as UnresolvedRule[]).map((key) => ({ value: key, label: unresolvedLabels[key], description: key === "skip" ? "Go straight to the next step" : key === "fallback_group" ? "Any one person in that group decides" : "The first available Workspace Admin" }))} />
         {stage.on_unresolved === "fallback_group" ? <SelectField id="step-fallback" name="fallback_group_id" label="Fallback group" value={stage.fallback_group_id ?? ""} options={groupOptions} onChange={(value) => set({ fallback_group_id: value || null })} /> : null}
         <p className={styles.hint}>For example: the submitter is the head of department, someone left, or the group is empty. Submitters never approve their own ideas.</p>

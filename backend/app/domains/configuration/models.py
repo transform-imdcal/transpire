@@ -56,6 +56,9 @@ class ConfigurationItem(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, B
     hr_names: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, default=list, server_default="[]"
     )
+    # Sites only: the country the site is in. Department-head rules for a country apply to
+    # every site in it. The HR file has no country, so admins set it once per site.
+    country: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 
 class DepartmentSite(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
@@ -142,3 +145,46 @@ class ApproverGroup(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     # "approval": can approve fixed steps and be notified. "notification": comments only.
     purpose: Mapped[str] = mapped_column(String(16), nullable=False, default="approval")
+
+
+class DepartmentHeadRule(UUIDPrimaryKeyMixin, TenantOwnedMixin, TimestampMixin, Base):
+    """Who heads a department, at one level: a site, a country, or the whole group.
+
+    The HR file's HoD column holds functional heads, not the head of the department, so
+    admins keep these rules. A "Department head" approval step uses the most specific rule
+    that covers the submitter: their site, then their site's country, then the group.
+    """
+
+    __tablename__ = "department_head_rules"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "department_id", "scope_key", name="uq_department_head_rules_scope"
+        ),
+        Index("ix_department_head_rules_tenant_department", "tenant_id", "department_id"),
+    )
+
+    department_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("configuration_items.id", ondelete="CASCADE"), nullable=False
+    )
+    # "site", "country" or "group".
+    scope: Mapped[str] = mapped_column(String(16), nullable=False)
+    site_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("configuration_items.id", ondelete="CASCADE"), nullable=True
+    )
+    country: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # "site:<id>", "country:<lower-case name>" or "group": one rule per department and place.
+    scope_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    # The head. Cleared (rule vacant) when their membership is removed.
+    membership_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("memberships.id", ondelete="SET NULL"), nullable=True
+    )
+    # Set by the HR sync when the head left, moved department or moved out of the rule's
+    # place; cleared when an admin confirms or changes the rule.
+    attention: Mapped[str] = mapped_column(String(24), nullable=False, default="")
+    attention_note: Mapped[str] = mapped_column(String(400), nullable=False, default="")
+    # The attention an admin confirmed as intended (e.g. the head sits in Group IT but heads
+    # IT in India): the sync does not raise that same one again.
+    acknowledged: Mapped[str] = mapped_column(String(24), nullable=False, default="")
+    updated_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )

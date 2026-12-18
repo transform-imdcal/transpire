@@ -19,7 +19,7 @@ import styles from "@/components/admin/admin-register.module.css";
 import { GroupSitesSection, HrNamesField, groupedInto } from "./site-grouping";
 
 export type Kind = "site" | "department" | "category" | "subcategory" | "capex_subtype";
-export type Item = { id: string; kind: Kind; code: string; short_code?: string | null; name: string; parent_id: string | null; site_ids: string[]; applies_to_all_sites: boolean; is_active: boolean; sort_order: number; guidance?: Record<string, unknown>; hr_names?: string[] };
+export type Item = { id: string; kind: Kind; code: string; short_code?: string | null; name: string; parent_id: string | null; site_ids: string[]; applies_to_all_sites: boolean; is_active: boolean; sort_order: number; guidance?: Record<string, unknown>; hr_names?: string[]; country?: string | null };
 /** "neou_1300, neou_* +3": the HR locations a site takes beyond its own name. */
 const hrSummary = (item: Item) => {
   const names = (item.hr_names ?? []).filter((name) => name.toLocaleLowerCase() !== item.name.toLocaleLowerCase());
@@ -152,7 +152,7 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
     const scope = target === "department" ? { site_ids: data.getAll("site_ids"), applies_to_all_sites: data.get("applies_to_all_sites") === "true" }
       : target === "category" ? { guidance: { pillar: String(data.get("pillar") ?? "cost") } }
       : target === "subcategory" ? { guidance: prompts }
-      : target === "site" ? { short_code: String(data.get("short_code") ?? "").trim().toUpperCase() || (existing ? undefined : null), hr_names: data.getAll("hr_names").map(String) }
+      : target === "site" ? { short_code: String(data.get("short_code") ?? "").trim().toUpperCase() || (existing ? undefined : null), hr_names: data.getAll("hr_names").map(String), country: String(data.get("country") ?? "").trim() }
       : {};
     setBusy("save"); flash("");
     try {
@@ -225,6 +225,7 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
           <thead><tr>
             {selectable ? <th scope="col" className={styles.check}>{visible.length ? <SelectAllBox checked={allVisibleSelected} indeterminate={someVisibleSelected} label={allVisibleSelected ? "Clear selection" : `Select all ${visible.length} ${lc(labels[kind].plural)} shown`} onChange={toggleAllVisible} /> : null}</th> : null}
             <th scope="col">Name</th><th scope="col">Code</th>
+            {kind === "site" ? <th scope="col">Country</th> : null}
             {kind === "site" ? <th scope="col">Idea code</th> : null}
             {kind === "site" ? <th scope="col">Departments</th> : null}
             {kind === "department" ? <th scope="col">Available at</th> : null}
@@ -237,6 +238,7 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
             <td><strong>{item.name}</strong>{item.guidance?.source === "hr" ? <> <span className={styles.code} title={`From the HR directory${item.guidance.hr_name && item.guidance.hr_name !== item.name ? `: ${String(item.guidance.hr_name)}` : ""}`}>HR</span></> : null}
               {kind === "site" && hrSummary(item) ? <small className={styles.hrSummary}>{hrSummary(item)}</small> : null}</td>
             <td><span className={styles.code}>{item.code}</span></td>
+            {kind === "site" ? <td>{item.country ?? (item.is_active ? <span className={styles.missing}>Not set</span> : "—")}</td> : null}
             {kind === "site" ? <td><span className={styles.code}>{item.short_code ?? "—"}</span></td> : null}
             {kind === "site" ? <td className={styles.numeric}>{departmentsAtSite(item)}</td> : null}
             {kind === "department" ? <td className={styles.scope}>{scopeLabel(item)}</td> : null}
@@ -315,6 +317,7 @@ function RecordForm({ kind, item, sites, busy, onSubmit, onCancel, defaultPillar
     {item
       ? <div className={styles.readonly}><span>Code</span><code className={styles.code}>{item.code}</code></div>
       : <div className={shared.field}><label htmlFor={`${kind}-code`}>Code</label><input id={`${kind}-code`} name="code" required minLength={2} pattern="[a-z0-9]+(?:_[a-z0-9]+)*" placeholder="e.g. quality_assurance" /><small>Lowercase letters, numbers and underscores. It cannot be changed later.</small></div>}
+    {kind === "site" ? <div className={shared.field}><label htmlFor={`site-${item?.id ?? "new"}-country`}>Country</label><input id={`site-${item?.id ?? "new"}-country`} name="country" maxLength={80} list="site-countries" placeholder="e.g. India" defaultValue={item?.country ?? ""} /><datalist id="site-countries">{[...new Set(sites.map((site) => site.country).filter(Boolean))].map((country) => <option key={country} value={country ?? ""} />)}</datalist><small>Department heads set for a country apply to every site in it. The HR file has no country, so set it here.</small></div> : null}
     {kind === "site" ? <HrNamesField id={`site-${item?.id ?? "new"}-hr-name`} initial={item?.hr_names ?? []} /> : null}
     {kind === "site" ? <div className={shared.field}><label htmlFor={`site-${item?.id ?? "new"}-short-code`}>Idea code</label><input id={`site-${item?.id ?? "new"}-short-code`} name="short_code" required={Boolean(item)} minLength={2} maxLength={6} pattern="[A-Za-z0-9]{2,6}" placeholder="e.g. AHD" defaultValue={item?.short_code ?? ""} style={{ textTransform: "uppercase" }} /><small>2 to 6 letters or numbers, used in idea references such as IDEA-FY2627-{item?.short_code || "AHD"}-0001.{item ? " Ideas already raised keep their reference." : " Left blank, one is made from the name."}</small></div> : null}
     {kind === "category" ? <div className={shared.field}><SelectField id={`category-${item?.id ?? "new"}-pillar`} name="pillar" label="SQDCP pillar" value={pillar} onChange={setPillar} options={pillarOptions} /><small>Contributors see this category when they pick the pillar on an idea.</small></div> : null}

@@ -173,11 +173,12 @@ export function ApprovalSection({ management }: { management: IdeaManagement }) 
         <label>{adding ? "Why they should approve too" : decision === "delegate" ? "Reason for delegating" : "Decision comment"} {decision === "approve" ? <span>Optional</span> : <span>Required</span>}<textarea value={comment} onChange={(event) => setComment(event.target.value)} rows={3} placeholder={decision === "approve" ? "Record any conditions or guidance for the next stage." : adding ? "e.g. The investment needs Finance sign-off as well as mine." : delegating ? "Why this needs their decision, e.g. the investment is above your approval limit." : "Explain exactly what should be corrected or why the idea cannot proceed."} /></label>
         {delegating && comment.trim() && reasonShort ? <p className={styles.delegateHint}>Add a little more: at least {MIN_REASON} characters.</p> : null}
         <button className={styles.primaryButton} type="button" disabled={!canConfirm} onClick={() => void decide()}>{busy ? (adding ? "Adding" : delegating ? "Delegating" : "Recording decision") : adding ? `Add${delegate ? ` ${delegate.display_name}` : " approver"}` : delegating ? `Delegate${delegate ? ` to ${delegate.display_name}` : ""}` : "Confirm decision"}{adding ? <UserPlus size={16} /> : delegating ? <Forward size={16} /> : <Send size={16} />}</button>
-        {idea.can_review_edit ? <p className={styles.delegateHint}>Something to fix? <Link href={`/ideas/new/v2?resume=${idea.id}`}>Edit the idea</Link> yourself, then decide. Edits are recorded in the audit log.</p> : null}
+        {idea.can_review_edit ? <EditPrompt ideaId={idea.id} title="Spotted something small?" text="Fix it yourself instead of sending it back. Every edit is logged." /> : null}
       </div>
-    </SectionCard> : idea.can_review_edit ? <p className={styles.reviewEditNote}><Pencil size={15} aria-hidden="true" />As an approver of this idea you can <Link href={`/ideas/new/v2?resume=${idea.id}`}>edit it</Link> while it is in approval.</p> : null}
+    </SectionCard> : idea.can_review_edit ? <EditPrompt ideaId={idea.id} title="You can edit this idea" text="As an approver, you can make changes while it is in approval. Every edit is logged." /> : null}
     {reversing ? <SectionCard icon={<Undo2 size={17} />} title={`Reverse ${reversing.assignee_name ?? "this"}'s decision`} description={`${stageStatuses[reversing.status]?.label ?? reversing.status} at ${reversing.stage_name}. The step goes back to ${reversing.assignee_name ?? "the same approver"}; anything decided after it is undone.`} tinted>
       <div className={styles.decisionPanel}>
+        {idea.status === "approved" || idea.status === "charter_in_progress" ? <p className={styles.delegateHint}>The idea goes back into approval. Its project leaves the portfolio until it is approved again; the draft charter is kept.</p> : null}
         <label>Reason for reversing <span>Required</span><textarea value={reverseReason} rows={3} onChange={(event) => setReverseReason(event.target.value)} placeholder="e.g. Approved by mistake; the approver asked for it to be reopened." /></label>
         {reverseReason.trim() && reverseReason.trim().length < MIN_REASON ? <p className={styles.delegateHint}>Add a little more: at least {MIN_REASON} characters.</p> : null}
         <div className={styles.reverseActions}>
@@ -192,6 +193,14 @@ export function ApprovalSection({ management }: { management: IdeaManagement }) 
     <div className={styles.reviewComments}><ReviewComments ideaId={idea.id} refreshKey={commentsKey} /></div>
     <ConfirmDialog open={commentsToConfirm > 0} tone="default" title="Some comments have no reply from you" description={`${commentsToConfirm} review comment${commentsToConfirm === 1 ? " is" : "s are"} still waiting for your reply. You can reply first, or record your decision anyway.`} confirmLabel="Record decision anyway" busyLabel="Recording decision" busy={busy} onClose={() => setCommentsToConfirm(0)} onConfirm={() => void decide(true)} />
   </section>;
+}
+
+/** Invites an approver to edit the idea directly rather than send it back. */
+function EditPrompt({ ideaId, title, text }: { ideaId: string; title: string; text: string }) {
+  return <div className={styles.editPrompt}>
+    <span><strong>{title}</strong>{text}</span>
+    <Link className={styles.secondaryButton} href={`/ideas/new/v2?resume=${ideaId}`}><Pencil size={16} aria-hidden="true" />Edit idea</Link>
+  </div>;
 }
 
 /** Search people this approver can hand the task to. */

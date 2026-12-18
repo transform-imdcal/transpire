@@ -102,7 +102,8 @@ async def get_profile_photo(
         content=data,
         media_type=content_type,
         headers={
-            "Cache-Control": "private, max-age=300",
+            "Cache-Control": "private, no-cache",
+            "Vary": "Cookie",
             "ETag": f'"{int(updated_at.timestamp())}"',
         },
     )

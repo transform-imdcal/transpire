@@ -114,3 +114,4 @@
 .groupSummary { display: grid; gap: .2rem; border: 1px solid var(--blue); border-radius: .35rem; padding: .7rem .8rem; background: var(--tp-blue-soft); font-size: var(--tp-text-sm); }
 .groupSummary small { color: var(--muted); }
 .groupError { margin: 0; color: var(--tp-danger); font-size: var(--tp-text-sm); }
+.missing { color: var(--tp-warning); font-size: var(--tp-text-xs); font-weight: 700; }

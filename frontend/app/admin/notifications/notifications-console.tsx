@@ -35,7 +35,7 @@ const groupLabels: Record<string, { title: string; detail: string }> = {
   account: { title: "Account and security", detail: "Always sent. Nobody can turn these off." },
 };
 const audienceLabels: Record<Audience, { title: string; detail: string }> = {
-  hod: { title: "Head of department of the people involved", detail: "From the HR file. Each HoD hears only about their own people." },
+  hod: { title: "Functional head (HoD) of the people involved", detail: "The HoD column of the HR file. Each HoD hears only about their own people." },
   reporting_manager: { title: "Reporting manager of the people involved", detail: "From the HR file. Each manager hears only about their own team." },
   group: { title: "A user group", detail: "Everyone in the group hears about everything in scope." },
   people: { title: "Named people", detail: "They hear about everything in scope." },

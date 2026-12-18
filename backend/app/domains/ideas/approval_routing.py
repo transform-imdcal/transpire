@@ -29,7 +29,11 @@ from app.domains.identity.queries import contributing_membership
 ROUTABLE_STATUSES = (MembershipStatus.ACTIVE, MembershipStatus.INVITED)
 OPEN_STATUSES = ("pending", "waiting")
 
-RELATIONSHIP_LABELS = {"reporting_manager": "Reporting manager", "hod": "Head of department"}
+RELATIONSHIP_LABELS = {
+    "reporting_manager": "Reporting manager",
+    "hod": "Functional head",
+    "department_head": "Department head",
+}
 MODE_LABELS = {
     "any": "Any one approves",
     "round_robin": "Round robin",
@@ -204,6 +208,46 @@ async def _resolve_dynamic(
     return approvers, f"{label} of {subject.display_name}, from the HR directory."
 
 
+async def _resolve_department_head(
+    session: AsyncSession,
+    tenant_id: uuid.UUID,
+    stage: dict[str, object],
+    submitter_user_id: uuid.UUID,
+    subject: DirectoryEmployee | None,
+) -> tuple[list[Approver], str]:
+    """The head kept for the submitter's (or a named) department, by the most specific rule
+    covering the submitter's site: site, then country, then group."""
+    from app.domains.configuration.department_heads import find_department_head
+    from app.domains.configuration.org import load_org_catalog, match_org
+
+    membership = await session.scalar(
+        select(Membership).where(
+            Membership.tenant_id == tenant_id, Membership.user_id == submitter_user_id
+        )
+    )
+    site_id = membership.site_id if membership else None
+    department_id = membership.department_id if membership else None
+    if (site_id is None or department_id is None) and subject is not None:
+        # No account yet (the builder's test) or no profile: place them from the HR file.
+        hr_site, hr_department = match_org(
+            await load_org_catalog(session, tenant_id),
+            subject.location,
+            subject.effective_department,
+        )
+        site_id = site_id or hr_site
+        department_id = department_id or hr_department
+    named = stage.get("department_id")
+    if named:
+        department_id = uuid.UUID(str(named))
+    found = await find_department_head(session, tenant_id, department_id, site_id)
+    if found.membership_id is None:
+        return [], found.note
+    approvers = await _routable_approvers(session, tenant_id, [found.membership_id])
+    if not approvers:
+        return [], f"{found.note} The head cannot approve in this workspace."
+    return approvers, f"{found.note} {approvers[0].name}."
+
+
 async def _group_members(
     session: AsyncSession, tenant_id: uuid.UUID, group_id: str | None, *, lock: bool
 ) -> tuple[ApproverGroup | None, list[Approver]]:
@@ -265,7 +309,14 @@ async def resolve_step(
     approvers: list[Approver] = []
     completion, sequential = "all", False
 
-    if source == "dynamic":
+    if source == "dynamic" and stage.get("relationship") == "department_head":
+        if not subject_loaded:
+            subject = await directory_record_for_user(session, tenant_id, submitter_user_id)
+        approvers, note = await _resolve_department_head(
+            session, tenant_id, stage, submitter_user_id, subject
+        )
+        notes.append(note)
+    elif source == "dynamic":
         if not subject_loaded:
             subject = await directory_record_for_user(session, tenant_id, submitter_user_id)
         approvers, note = await _resolve_dynamic(
@@ -875,6 +926,21 @@ async def return_to_previous_level(
     return returned
 
 
+def _reorder_step(open_rows: list[IdeaApprovalStage], now: datetime) -> None:
+    """After a reversal, open the step's tasks in its own order: in an "all, in sequence"
+    step only the earliest unapproved approver is asked; everyone else (parallel, "any one"
+    and added approvers, who carry sequence 0) is asked at once."""
+    sequenced = [row for row in open_rows if row.sequence]
+    first = min((row.sequence for row in sequenced), default=0)
+    for row in open_rows:
+        if row.sequence and row.sequence != first:
+            row.status = "waiting"
+            row.due_at = None
+        elif row.status != "pending":
+            row.status = "pending"
+            row.due_at = now + timedelta(hours=row.sla_hours)
+
+
 # Decisions a Workspace Admin can reverse.
 REVERSIBLE_DECISIONS = ("approve", "reject", "needs_correction")
 
@@ -900,18 +966,39 @@ async def reverse_decision(
     level = _level_of(levels, task.stage_order)
     decided_at = task.actioned_at or now
     note = f"Reversed by {admin_name}: {reason}"
+    restored: list[IdeaApprovalStage] = []
     for row in await _round_tasks(session, idea, task.round_number, lock=True):
         if row.id == task.id:
             continue
-        # Decisions store the transaction time, so work created alongside the decision
-        # (returned tasks, the next level) counts as following from it.
-        later = _level_of(levels, row.stage_order) > level or (
-            row.created_at is not None and row.created_at >= decided_at
+        row_level = _level_of(levels, row.stage_order)
+        # Only work at later levels follows from the decision, plus the tasks a correction
+        # request sent back to an earlier level (created with it: decisions store the
+        # transaction time). Work at the same level created afterwards (another step's
+        # delegation or added approver) is independent and keeps its state.
+        later = row_level > level or (
+            row_level < level and row.created_at is not None and row.created_at >= decided_at
         )
         if not later:
-            if row.status == "cancelled" and row.actioned_at is None:
-                # Open work the decision closed (a rejection ends the round): drop it, the
-                # step is re-opened below.
+            # Open work this decision closed: a rejection or correction cancels the rest of
+            # the round, an "any one" approval supersedes the step's other approvers. Older
+            # closed rows (earlier correction cycles) are history and stay as they are.
+            closed_by_decision = (
+                row_level == level
+                and row.actioned_at is None
+                and row.status in ("cancelled", "superseded")
+                and row.updated_at is not None
+                and row.updated_at >= decided_at
+            )
+            if not closed_by_decision:
+                continue
+            if row.stage_order == task.stage_order and row.assignee_user_id:
+                # Same step: give it back, so an "all" step still needs every approver.
+                row.status = "waiting"
+                row.resolution_note = None
+                row.due_at = None
+                restored.append(row)
+            elif row.status == "cancelled":
+                # Another step of the level: re-resolved below.
                 await session.delete(row)
             continue
         if row.status in ("waiting", "skipped") or (
@@ -928,6 +1015,15 @@ async def reverse_decision(
     task.resolution_note = note
     reopened = _copy_task(task, origin="reopened", note=note, now=now)
     session.add(reopened)
+    await session.flush()
+    _reorder_step(
+        [
+            row
+            for row in await _round_tasks(session, idea, task.round_number)
+            if row.stage_order == task.stage_order and row.status in OPEN_STATUSES
+        ],
+        now,
+    )
     await session.flush()
 
     # Other steps of the same level with nothing open and no approval start again.

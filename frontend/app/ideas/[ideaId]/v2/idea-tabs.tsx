@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Check, LockKeyhole, Shield } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, LockKeyhole } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { TenantLink as Link } from "@/components/app/tenant-link";
@@ -19,7 +19,7 @@ import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
 import { CharterEditor } from "@/app/projects/[projectId]/charter/charter-editor";
 import { ProjectWorkspace } from "@/app/projects/[projectId]/project-workspace";
 import { ApprovalSection, useIdeaManagement } from "../idea-management";
-import { Fact, Hidden, JoinPanel, JoinRequests, caseRows, teamPeople, compactCurrency, formatDate, impactLabels, type IdeaSummaryRecord } from "../summary/idea-summary";
+import { Fact, JoinPanel, JoinRequests, caseRows, teamPeople, compactCurrency, formatDate, impactLabels, type IdeaSummaryRecord } from "../summary/idea-summary";
 import styles from "./idea-tabs.module.css";
 
 type Tab = "overview" | "approval" | "charter" | "delivery";
@@ -123,7 +123,6 @@ function Overview({ idea, viewerId, organisation, onChanged }: { idea: IdeaSumma
   const avoidance = Number(idea.cost_avoidance || 0);
   const investment = Number(idea.investment_required || 0);
   const benefit = saving + avoidance;
-  const anyHidden = !idea.shows_operational || !idea.shows_narrative || !idea.shows_contributor || !idea.shows_financials;
   return <div className={styles.sheet}>
     {idea.decision ? <div className={styles.stampSlot} data-below-ribbon={idea.project_status === "success" || undefined}><DecisionStamp decision={idea.decision} decidedAt={idea.decided_at} decidedBy={idea.decided_by} stage={idea.decided_stage} organisation={organisation} /></div> : null}
     {idea.shows_financials ? <dl className={styles.stats} aria-label="Value case">
@@ -131,9 +130,9 @@ function Overview({ idea, viewerId, organisation, onChanged }: { idea: IdeaSumma
       <Stat label="Investment" value={investment ? compactCurrency(investment, idea.financial_currency) : "None"} />
       <Stat label="Payback" value={benefit && investment ? paybackLabel(investment, benefit) : "Not calculated"} />
       <Stat label="Improves" value={idea.impacts?.length ? idea.impacts.map((impact) => impactLabels[impact] ?? impact).join(", ") : "Not set"} small />
-    </dl> : <Section title="Value"><Hidden what="Financial estimates" inline /></Section>}
+    </dl> : null}
 
-    <Section title="The case"><IdeaCase rows={caseRows(idea)} /></Section>
+    {caseRows(idea).length ? <Section title="The case"><IdeaCase rows={caseRows(idea)} /></Section> : null}
 
     <Section title="Details">
       <dl className={styles.facts}>
@@ -157,7 +156,6 @@ function Overview({ idea, viewerId, organisation, onChanged }: { idea: IdeaSumma
     </div>
 
     {idea.can_view_documents ? <Section title="Supporting documents"><IdeaAttachments ideaId={idea.id} editable={false} /></Section> : null}
-    {anyHidden ? <p className={styles.note}><Shield size={14} aria-hidden="true" />Some details are shared only with the owner, approvers and Workspace Admins.</p> : null}
     {idea.project_status === "success" ? <CompletionRibbon /> : null}
   </div>;
 }

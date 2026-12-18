@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, EyeOff, Hand, Banknote, LockKeyhole, Shield, Timer, Users, X } from "lucide-react";
+import { ArrowLeft, Check, Hand, Banknote, LockKeyhole, Timer, Users, X } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { TenantLink as Link } from "@/components/app/tenant-link";
@@ -42,7 +42,6 @@ export type IdeaSummaryRecord = {
 };
 
 export const impactLabels: Record<string, string> = { safety: "Safety", quality: "Quality", delivery: "Delivery / OTIF", cost: "Cost", productivity: "People Productivity" };
-const hiddenCopy = "Hidden by your workspace's sharing policy";
 
 /**
  * The one page for an idea. Everyone reads it (fields the sharing policy hides never reach the browser);
@@ -91,7 +90,6 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
     </AdminShell>;
   }
 
-  const anyHidden = !idea.shows_operational || !idea.shows_narrative || !idea.shows_contributor || !idea.shows_financials;
   const saving = Number(idea.estimated_annual_saving || 0);
   const investment = Number(idea.investment_required || 0);
   // Same yearly benefit the submission form uses for payback: saving plus cost avoidance.
@@ -116,7 +114,7 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
     {idea.project_status === "success" ? <CompletionRibbon /> : null}
     {idea.decision ? <div className={styles.stampSlot} data-below-ribbon={idea.project_status === "success" || undefined}><DecisionStamp decision={idea.decision} decidedAt={idea.decided_at} decidedBy={idea.decided_by} stage={idea.decided_stage} organisation={session.tenant.name} /></div> : null}
     <p className={styles.byline}>
-      {idea.shows_contributor ? <span className={styles.person}><span aria-hidden="true">{initials(idea.contributor)}</span><PersonLink userId={idea.submitter_user_id}>{idea.contributor ?? "Unknown contributor"}</PersonLink></span> : <span className={styles.person}><span aria-hidden="true"><EyeOff size={13} /></span>Contributor hidden</span>}
+      {idea.shows_contributor ? <span className={styles.person}><span aria-hidden="true">{initials(idea.contributor)}</span><PersonLink userId={idea.submitter_user_id}>{idea.contributor ?? "Unknown contributor"}</PersonLink></span> : null}
       {idea.submitted_at ? <span>Submitted {formatDate(idea.submitted_at)}</span> : null}
       {idea.category ? <span>{idea.category}{idea.subcategory ? ` · ${idea.subcategory}` : ""}</span> : null}
     </p>
@@ -126,11 +124,11 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
       {saving ? <Value icon={<Banknote size={16} />} label="Annual saving" value={compactCurrency(saving, idea.financial_currency)} note={idea.cost_avoidance ? `Plus ${compactCurrency(Number(idea.cost_avoidance), idea.financial_currency)} cost avoidance` : "Estimated at submission"} /> : null}
       {investment ? <Value icon={<Banknote size={16} />} label="Investment" value={compactCurrency(investment, idea.financial_currency)} /> : null}
       {benefit && investment ? <Value icon={<Timer size={16} />} label="Payback" value={`${(investment / (benefit / 12)).toFixed(1)} months`} /> : null}
-    </section> : null) : <Hidden what="Financial estimates" />}
+    </section> : null) : null}
 
-    <section className={styles.caseSection} aria-label="The case">
+    {caseRows(idea).length ? <section className={styles.caseSection} aria-label="The case">
       <IdeaCase rows={caseRows(idea)} />
-    </section>
+    </section> : null}
 
     <section className={styles.team} aria-labelledby="summary-team">
       <h2 id="summary-team">Team</h2>
@@ -160,7 +158,6 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
 
     {idea.can_manage ? <ApprovalSection management={management} /> : null}
 
-    {anyHidden ? <p className={styles.policyNote}><Shield size={16} aria-hidden="true" />Your workspace shares a limited view of ideas in the Idea Bank. The idea&apos;s owner, its approvers, and Workspace Admins can see everything.</p> : null}
     </div>
   </AdminShell>;
 }
@@ -169,11 +166,12 @@ export function IdeaSummary({ ideaId }: { ideaId: string }) {
 export function caseRows(idea: IdeaSummaryRecord) {
   const change = idea.current_state || idea.target_state ? `${measure(idea.current_state, idea.baseline_uom) || "Not set"} → ${measure(idea.target_state, idea.target_uom) || "Not set"}` : "Not provided.";
   const result = idea.measure_name ? <><strong>{idea.measure_name}</strong>{": "}{change}</> : change;
+  // Parts the workspace's sharing policy withholds are left out, without a notice.
   return [
-    { label: "Problem", question: "What happens today", content: idea.shows_narrative ? idea.problem_statement || "Not provided." : <Hidden what="The problem statement" inline /> },
-    { label: "Proposed improvement actions", question: "What will change", content: idea.shows_narrative ? idea.business_case || "Not provided." : <Hidden what="The proposed improvement actions" inline /> },
-    { label: "Expected result", question: "Measure before → after", content: idea.shows_operational ? result : <Hidden what="The measure" inline /> },
-  ];
+    idea.shows_narrative ? { label: "Problem", question: "What happens today", content: idea.problem_statement || "Not provided." } : null,
+    idea.shows_narrative ? { label: "Proposed improvement actions", question: "What will change", content: idea.business_case || "Not provided." } : null,
+    idea.shows_operational ? { label: "Expected result", question: "Measure before → after", content: result } : null,
+  ].filter((row) => row !== null);
 }
 
 /** Team with photos when the API sends people; falls back to names for older responses. */
@@ -244,13 +242,10 @@ function Value({ icon, label, value, note }: { icon: ReactNode; label: string; v
   return <div className={styles.value}><span aria-hidden="true">{icon}</span><strong>{value}</strong><small>{label}</small>{note ? <em>{note}</em> : null}</div>;
 }
 
-export function Hidden({ what, inline = false }: { what: string; inline?: boolean }) {
-  return <p className={styles.hidden} data-inline={inline}><EyeOff size={15} aria-hidden="true" />{what}: {hiddenCopy.toLowerCase()}.</p>;
-}
 
-/** A row whose null child means the policy hid it. */
+/** A row; a null child means the sharing policy withholds it, so the row is left out. */
 export function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return <div><dt>{label}</dt><dd data-hidden={children === null}>{children ?? <><EyeOff size={14} aria-hidden="true" />Hidden</>}</dd></div>;
+  return children === null ? null : <div><dt>{label}</dt><dd>{children}</dd></div>;
 }
 
 export function measure(value: string | null, uom: string | null) { return [value, uom].filter(Boolean).join(" "); }

@@ -1211,10 +1211,13 @@ async def get_idea_detail(
         levels = await _idea_stage_levels(session, idea)
         latest_round = max((stage.round_number for stage in stages), default=0)
         admin = is_workspace_admin(roles)
+        # Final approvals stay reversible until the charter is submitted (delivery starts).
         reversible = admin and idea.status in {
             IdeaStatus.SUBMITTED,
             IdeaStatus.REJECTED,
             IdeaStatus.NEEDS_CORRECTION,
+            IdeaStatus.APPROVED,
+            IdeaStatus.CHARTER_IN_PROGRESS,
         }
         charter = await session.scalar(
             select(ProjectCharter).where(
@@ -1332,14 +1335,22 @@ async def complete_approval(
     """Every step approved: open the charter and project, and tell the submitter."""
     idea.status = IdeaStatus.APPROVED
     submitter = await session.get(User, idea.submitter_user_id)
-    charter = prefilled_charter(
-        idea,
-        leader=submitter,
-        kpi_hint=await _subcategory_kpi(session, tenant_id, idea.subcategory_id),
+    # A Workspace Admin may have reversed an earlier final approval: the draft charter written
+    # since is kept and reused, so nothing the owner typed is lost.
+    charter = await session.scalar(
+        select(ProjectCharter).where(
+            ProjectCharter.tenant_id == tenant_id, ProjectCharter.idea_id == idea.id
+        )
     )
-    await _apply_default_facilitator(session, tenant_id, idea, charter)
-    session.add(charter)
-    await session.flush()
+    if charter is None:
+        charter = prefilled_charter(
+            idea,
+            leader=submitter,
+            kpi_hint=await _subcategory_kpi(session, tenant_id, idea.subcategory_id),
+        )
+        await _apply_default_facilitator(session, tenant_id, idea, charter)
+        session.add(charter)
+        await session.flush()
     project = await open_project_for_approved_idea(
         session,
         tenant_id=tenant_id,

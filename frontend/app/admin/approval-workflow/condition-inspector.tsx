@@ -2,6 +2,7 @@
 
 import { ArrowDown, ArrowUp, GitFork, Plus, Trash2, X } from "lucide-react";
 import { SelectField } from "@/components/ui/select-field";
+import { MultiSelectField } from "@/components/ui/multi-select-field";
 import { type ConditionField, type FlowRule, conditionFieldLabels } from "@/lib/approval-flow";
 import { type TreeCondition, conditionProblems } from "./builder-types";
 import { CloseButton } from "./step-inspector";
@@ -57,12 +58,8 @@ export function ConditionInspector({ node, options, readOnly, canMoveBack, canMo
           <div className={styles.ruleRow}><span>Rule {index + 1}</span>{node.rules.length > 1 && !readOnly ? <button type="button" aria-label={`Remove rule ${index + 1}`} onClick={() => set({ rules: node.rules.filter((_, position) => position !== index) })}><X size={13} aria-hidden="true" /></button> : null}</div>
           <SelectField id={`rule-${index}-field`} name={`rule_${index}_field`} label="Checks" value={rule.field} onChange={(value) => setRule(index, { ...rule, field: value as ConditionField, values: [] })} options={FIELDS.map((field) => ({ value: field, label: conditionFieldLabels[field] }))} />
           <SelectField id={`rule-${index}-operator`} name={`rule_${index}_operator`} label="Compare" value={rule.operator} onChange={(value) => setRule(index, { ...rule, operator: value as FlowRule["operator"] })} options={[{ value: "is_any_of", label: "is any of" }, { value: "is_none_of", label: "is none of" }]} />
-          <div className={styles.valueChips} role="group" aria-label={`${conditionFieldLabels[rule.field]} values`}>
-            {options[rule.field].length ? options[rule.field].map((option) => {
-              const on = rule.values.includes(option.value);
-              return <button key={option.value} type="button" aria-pressed={on} title={option.detail} onClick={() => setRule(index, { ...rule, values: on ? rule.values.filter((value) => value !== option.value) : [...rule.values, option.value] })}>{option.label}</button>;
-            }) : <p className={styles.hint}>No {conditionFieldLabels[rule.field].toLowerCase()} options are set up yet.</p>}
-          </div>
+          <MultiSelectField id={`rule-${index}-values`} label="Values" values={rule.values} options={options[rule.field].map((option) => ({ value: option.value, label: option.label, description: option.detail }))} onChange={(values) => setRule(index, { ...rule, values })} placeholder={`Choose ${conditionFieldLabels[rule.field].toLowerCase()}`} searchPlaceholder={`Search ${conditionFieldLabels[rule.field].toLowerCase()}`} disabled={readOnly} invalid={!readOnly && rule.values.length === 0} />
+          {options[rule.field].length ? null : <p className={styles.hint}>No {conditionFieldLabels[rule.field].toLowerCase()} options are set up yet.</p>}
         </li>)}
       </ol>
       {readOnly || node.rules.length >= 10 ? null : <button type="button" className={styles.secondary} onClick={() => set({ rules: [...node.rules, { field: "impacts", operator: "is_any_of", values: [] }] })}><Plus size={15} aria-hidden="true" />Add rule</button>}
