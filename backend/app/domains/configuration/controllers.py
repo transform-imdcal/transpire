@@ -2,7 +2,7 @@ import re
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.tenant_context import apply_tenant_to_transaction
@@ -15,7 +15,7 @@ from app.domains.configuration.models import (
     WorkflowVersion,
     WorkflowVersionStatus,
 )
-from app.domains.configuration.org import merged_into
+from app.domains.configuration.org import _key, merged_into
 from app.domains.configuration.pillar_categories import COST_PILLAR, PILLAR_CATEGORIES, PILLARS
 from app.domains.configuration.repositories import SQLAlchemyConfigurationRepository
 from app.domains.configuration.schemas import (
@@ -229,6 +229,23 @@ async def _check_site_hr_names(
         raise ConfigurationConflictError(str(error)) from error
 
 
+async def _hr_uses_location(session: AsyncSession, tenant_id: uuid.UUID, text: str) -> bool:
+    """Whether a current HR row gives this text as its location."""
+    from app.domains.directory.models import DirectoryEmployee
+
+    return bool(
+        await session.scalar(
+            select(DirectoryEmployee.id)
+            .where(
+                DirectoryEmployee.tenant_id == tenant_id,
+                DirectoryEmployee.status != "left",
+                func.lower(func.trim(DirectoryEmployee.location)) == text.strip().casefold(),
+            )
+            .limit(1)
+        )
+    )
+
+
 async def _site_short_codes(
     session: AsyncSession, tenant_id: uuid.UUID, except_id: uuid.UUID | None = None
 ) -> set[str]:
@@ -322,6 +339,7 @@ async def update_item(
     item_id: uuid.UUID,
     command: ConfigurationItemUpdate,
     session: AsyncSession,
+    actor_user_id: uuid.UUID | None = None,
 ) -> ConfigurationItemSummary:
     async with session.begin():
         await apply_tenant_to_transaction(session, tenant_id)
@@ -339,6 +357,42 @@ async def update_item(
                 "ideas moved there, so it cannot be reactivated."
             )
         values = command.model_dump(exclude_unset=True)
+        code = values.pop("code", None)
+        if code is not None and code != item.code:
+            if kind not in ("site", "department"):
+                raise ConfigurationConflictError("Only site and department codes can be changed.")
+            taken = await session.scalar(
+                select(ConfigurationItem.id).where(
+                    ConfigurationItem.tenant_id == tenant_id,
+                    ConfigurationItem.kind == kind,
+                    ConfigurationItem.code == code,
+                    ConfigurationItem.id != item.id,
+                )
+            )
+            if taken:
+                raise ConfigurationConflictError(f"Another {kind} already uses the code {code}.")
+            previous_code = item.code
+            if kind == "site":
+                # HR rows can place people at a site by its code: keep the old code as one of
+                # the site's HR locations, so nobody moves because of a rename.
+                known = {_key(name) for name in (item.hr_names or [])} | {_key(item.name)}
+                if _key(previous_code) not in known and await _hr_uses_location(
+                    session, tenant_id, previous_code
+                ):
+                    item.hr_names = [*(item.hr_names or []), previous_code]
+            item.code = code
+            record_audit_event(
+                session,
+                tenant_id=tenant_id,
+                actor_user_id=actor_user_id,
+                subject_user_id=None,
+                event_type=f"{kind}.code_changed",
+                entity_type="configuration_item",
+                entity_id=item.id,
+                entity_reference=item.name,
+                summary=f"Changed the code of {item.name} from {previous_code} to {code}.",
+                details={"from": previous_code, "to": code},
+            )
         hr_names = values.pop("hr_names", None)
         if hr_names is not None:
             if kind != "site":

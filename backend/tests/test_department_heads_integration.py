@@ -125,6 +125,32 @@ async def test_department_heads_route_by_site_country_and_group() -> None:
             assert patched.status_code == 200, patched.text
             assert patched.json()["country"] == country
 
+        # Site and department codes can be changed; a code in use is refused.
+        bavla_url = f"{prefix}/admin/configuration/master-data/site/{sites['Bavla']['id']}"
+        recoded = await owner.patch(bavla_url, json={"code": "bavla_plant"}, headers=owner_h)
+        assert recoded.status_code == 200, recoded.text
+        assert recoded.json()["code"] == "bavla_plant"
+        taken = await owner.patch(
+            bavla_url, json={"code": sites["London"]["code"]}, headers=owner_h
+        )
+        assert taken.status_code == 409, taken.text
+        bad = await owner.patch(bavla_url, json={"code": "Bavla Plant"}, headers=owner_h)
+        assert bad.status_code == 422
+        departments = (
+            await owner.get(f"{prefix}/admin/configuration/master-data/department")
+        ).json()
+        it_url = f"{prefix}/admin/configuration/master-data/department/{departments[0]['id']}"
+        dept = await owner.patch(it_url, json={"code": "information_technology"}, headers=owner_h)
+        assert dept.status_code == 200, dept.text
+        categories = (await owner.get(f"{prefix}/admin/configuration/master-data/category")).json()
+        if categories:
+            refused = await owner.patch(
+                f"{prefix}/admin/configuration/master-data/category/{categories[0]['id']}",
+                json={"code": "renamed_category"},
+                headers=owner_h,
+            )
+            assert refused.status_code == 409, refused.text
+
         heads_url = f"{prefix}/admin/configuration/department-heads"
         overview = (await owner.get(heads_url)).json()
         assert overview["countries"] == ["India", "United Kingdom"]
