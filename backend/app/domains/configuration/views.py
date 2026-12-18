@@ -102,16 +102,22 @@ async def patch_configuration_item(
     kind: ConfigurationKind,
     item_id: uuid.UUID,
     command: ConfigurationItemUpdate,
-    _: TenantAdminIdentity,
+    identity: TenantAdminIdentity,
     tenant: TenantDependency,
     session: SessionDependency,
 ) -> ConfigurationItemSummary:
     try:
-        return await update_item(tenant.tenant_id, kind, item_id, command, session)
+        return await update_item(
+            tenant.tenant_id, kind, item_id, command, session, identity.user.id
+        )
     except ConfigurationNotFoundError as error:
         raise HTTPException(status_code=404, detail="Configuration item not found.") from error
     except ConfigurationConflictError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    except IntegrityError as error:
+        raise HTTPException(
+            status_code=409, detail="That code is already in use for this configuration type."
+        ) from error
 
 
 @router.post("/master-data/site/{site_id}/group", response_model=SiteGroupResult)

@@ -86,6 +86,11 @@ class ConfigurationItemCreate(BaseModel):
 
 class ConfigurationItemUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=160)
+    # Sites and departments only: the internal code. Ideas and rules refer to the record's id,
+    # so renaming the code changes nothing else.
+    code: str | None = Field(
+        default=None, min_length=2, max_length=80, pattern=r"^[a-z0-9]+(?:_[a-z0-9]+)*$"
+    )
     is_active: bool | None = None
     sort_order: int | None = Field(default=None, ge=0, le=10000)
     guidance: dict[str, str] | None = None

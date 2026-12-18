@@ -157,7 +157,7 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
     setBusy("save"); flash("");
     try {
       const response = existing
-        ? await apiRequest(`/admin/configuration/master-data/${target}/${existing.id}`, { method: "PATCH", body: JSON.stringify({ name: data.get("name"), ...scope }) })
+        ? await apiRequest(`/admin/configuration/master-data/${target}/${existing.id}`, { method: "PATCH", body: JSON.stringify({ name: data.get("name"), ...(data.has("code") ? { code: String(data.get("code")).trim() } : {}), ...scope }) })
         : await apiRequest(`/admin/configuration/master-data/${target}`, { method: "POST", body: JSON.stringify({ name: data.get("name"), code: data.get("code"), parent_id: parentId ?? null, site_ids: [], applies_to_all_sites: false, ...scope }) });
       if (!response.ok) return flash(await errorDetail(response, `${labels[target].singular} could not be saved.`), true);
       if (target === "site" && !existing) {
@@ -261,7 +261,7 @@ export function MasterDataPage({ kind }: { kind: keyof typeof pages }) {
 
     <SidePanel open={editor?.mode === "create" || editor?.mode === "edit"} onClose={() => setEditor(null)}
       title={editor?.mode === "edit" ? `Edit ${editor.item.name}` : `Add ${lc(singular)}`}
-      description={editor?.mode === "edit" ? "The code stays fixed so existing ideas and reports keep matching." : "Codes are permanent identifiers used in reports and exports."}>
+      description={editor?.mode === "edit" ? (kind === "site" || kind === "department" ? "Ideas, people and rules are linked to the record itself, so renaming or recoding it moves nothing." : "The code stays fixed so existing ideas and reports keep matching.") : "Codes identify records in reports and exports."}>
       {editor?.mode === "create" || editor?.mode === "edit"
         ? <>
           <RecordForm key={editor.mode === "edit" ? `${editor.item.id}-${(editor.item.hr_names ?? []).join("|")}` : `new-${pillarFilter}`} kind={kind} item={editor.mode === "edit" ? editor.item : undefined} defaultPillar={pillarFilter || "cost"} sites={sites.filter((site) => site.is_active)} busy={busy === "save"} onCancel={() => setEditor(null)} onSubmit={(event, item) => void save(event, kind, item)} />
@@ -314,9 +314,9 @@ function RecordForm({ kind, item, sites, busy, onSubmit, onCancel, defaultPillar
   return <form className={styles.panelForm} onSubmit={(event) => onSubmit(event, item)}>
     <div className={shared.field}><label htmlFor={`${kind}-${item?.id ?? "new"}-name`}>{singular} name</label><input id={`${kind}-${item?.id ?? "new"}-name`} name="name" required minLength={2} defaultValue={item?.name}
       onBlur={item ? undefined : (event) => { const code = event.currentTarget.form?.elements.namedItem("code") as HTMLInputElement | null; if (code && !code.value) code.value = slugify(event.currentTarget.value); }} /></div>
-    {item
+    {item && kind !== "site" && kind !== "department"
       ? <div className={styles.readonly}><span>Code</span><code className={styles.code}>{item.code}</code></div>
-      : <div className={shared.field}><label htmlFor={`${kind}-code`}>Code</label><input id={`${kind}-code`} name="code" required minLength={2} pattern="[a-z0-9]+(?:_[a-z0-9]+)*" placeholder="e.g. quality_assurance" /><small>Lowercase letters, numbers and underscores. It cannot be changed later.</small></div>}
+      : <div className={shared.field}><label htmlFor={`${kind}-${item?.id ?? "new"}-code`}>Code</label><input id={`${kind}-${item?.id ?? "new"}-code`} name="code" required minLength={2} maxLength={80} pattern="[a-z0-9]+(?:_[a-z0-9]+)*" placeholder="e.g. quality_assurance" defaultValue={item?.code} /><small>Lowercase letters, numbers and underscores.{item ? " Changing it moves nothing: ideas, people and rules stay linked." : kind === "site" || kind === "department" ? "" : " It cannot be changed later."}</small></div>}
     {kind === "site" ? <div className={shared.field}><label htmlFor={`site-${item?.id ?? "new"}-country`}>Country</label><input id={`site-${item?.id ?? "new"}-country`} name="country" maxLength={80} list="site-countries" placeholder="e.g. India" defaultValue={item?.country ?? ""} /><datalist id="site-countries">{[...new Set(sites.map((site) => site.country).filter(Boolean))].map((country) => <option key={country} value={country ?? ""} />)}</datalist><small>Department heads set for a country apply to every site in it. The HR file has no country, so set it here.</small></div> : null}
     {kind === "site" ? <HrNamesField id={`site-${item?.id ?? "new"}-hr-name`} initial={item?.hr_names ?? []} /> : null}
     {kind === "site" ? <div className={shared.field}><label htmlFor={`site-${item?.id ?? "new"}-short-code`}>Idea code</label><input id={`site-${item?.id ?? "new"}-short-code`} name="short_code" required={Boolean(item)} minLength={2} maxLength={6} pattern="[A-Za-z0-9]{2,6}" placeholder="e.g. AHD" defaultValue={item?.short_code ?? ""} style={{ textTransform: "uppercase" }} /><small>2 to 6 letters or numbers, used in idea references such as IDEA-FY2627-{item?.short_code || "AHD"}-0001.{item ? " Ideas already raised keep their reference." : " Left blank, one is made from the name."}</small></div> : null}
