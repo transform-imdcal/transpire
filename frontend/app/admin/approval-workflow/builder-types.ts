@@ -1,7 +1,7 @@
 import type { ConditionField, FlowNode, FlowRule } from "@/lib/approval-flow";
 
 export type StageSource = "dynamic" | "group" | "person";
-export type Relationship = "reporting_manager" | "hod";
+export type Relationship = "reporting_manager" | "hod" | "department_head";
 export type StageMode = "any" | "round_robin" | "all_sequential" | "all_parallel";
 export type UnresolvedRule = "skip" | "fallback_group" | "fallback_admin";
 export type NotifyKind = "none" | "group" | "hods_same_location" | "hods_all";
@@ -15,6 +15,8 @@ export type BuilderStage = {
   name: string;
   source: StageSource;
   relationship: Relationship | null;
+  /** Department head steps: a named department; null is the submitter's own. */
+  department_id: string | null;
   group_id: string | null;
   assignee_membership_id: string | null;
   assignee_name?: string | null;
@@ -40,7 +42,8 @@ export type DirectoryEmployee = { employee_id: string; display_name: string; ema
 
 export const relationshipLabels: Record<Relationship, { title: string; detail: string }> = {
   reporting_manager: { title: "Reporting manager", detail: "The submitter's manager in the HR file" },
-  hod: { title: "Head of department", detail: "The submitter's HoD in the HR file" },
+  hod: { title: "Functional head", detail: "The HoD column of the HR file, often the head of a function" },
+  department_head: { title: "Department head", detail: "Set under Approvals → Department heads, by site, country or group" },
 };
 
 export const modeLabels: Record<StageMode, { title: string; detail: string }> = {
@@ -79,6 +82,7 @@ export function newStage(source: NewStageKind, parallel = false): BuilderStage {
     name: source === "dynamic" ? "Reporting manager" : "",
     source,
     relationship: source === "dynamic" ? "reporting_manager" : null,
+    department_id: null,
     group_id: null,
     assignee_membership_id: null,
     mode: "any",
@@ -100,6 +104,7 @@ export function fromStored(stage: StoredStage): BuilderStage {
     name: stage.name,
     source: (stage.source ?? (stage.assignee_membership_id ? "person" : "group")) as StageSource,
     relationship: stage.relationship ?? null,
+    department_id: stage.department_id ?? null,
     group_id: stage.group_id ?? null,
     assignee_membership_id: stage.assignee_membership_id ?? null,
     assignee_name: stage.assignee_name ?? null,
@@ -152,7 +157,7 @@ export function routeProblems(stages: BuilderStage[]): string[] {
 export function stageProblems(stage: BuilderStage): string[] {
   const problems: string[] = [];
   if (stage.name.trim().length < 2) problems.push("Name the step");
-  if (stage.source === "dynamic" && !stage.relationship) problems.push("Choose RM or HoD");
+  if (stage.source === "dynamic" && !stage.relationship) problems.push("Choose who approves");
   if (stage.source === "group" && !stage.group_id) problems.push("Choose an approver group");
   if (stage.source === "person" && !stage.assignee_membership_id) problems.push("Choose a person");
   if (stage.source !== "dynamic" && stage.on_unresolved === "fallback_group" && !stage.fallback_group_id) problems.push("Choose the fallback group");
@@ -189,6 +194,7 @@ export function toPayload(stages: BuilderStage[]) {
       name: stage.name.trim(),
       source: stage.source,
       relationship: stage.source === "dynamic" ? stage.relationship : null,
+      department_id: stage.source === "dynamic" && stage.relationship === "department_head" ? stage.department_id : null,
       group_id: stage.source === "group" ? stage.group_id : null,
       assignee_membership_id: stage.source === "person" ? stage.assignee_membership_id : null,
       mode: stage.source === "group" ? stage.mode : "any",

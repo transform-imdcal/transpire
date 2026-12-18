@@ -44,3 +44,9 @@
 
 /* Room for the light/dark switch pinned in the top-right corner. */
 @media (min-width: 64rem) { .pageHeader, .app[data-area="workspace"] .pageHeader, .app[data-area="admin"] .pageHeader { padding-right: 4.75rem; } }
+
+/* Tabs of a merged administration page: each tab is its own address. */
+.pageTabs { display: flex; flex-basis: 100%; gap: .25rem; margin: .1rem 0 -.8rem; overflow-x: auto; scrollbar-width: none; }
+.pageTabs a { flex-shrink: 0; padding: .5rem .8rem .6rem; border-bottom: 2px solid transparent; color: var(--muted); font-size: var(--tp-text-sm); font-weight: 650; text-decoration: none; white-space: nowrap; }
+.pageTabs a:hover { color: var(--ink); }
+.pageTabs a[aria-current="page"] { border-bottom-color: var(--blue); color: var(--blue-deep); }

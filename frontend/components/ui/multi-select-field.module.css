@@ -1,0 +1,10 @@
+.bulk { display: flex; justify-content: space-between; gap: .5rem; padding: .1rem .3rem .35rem; border-bottom: 1px solid var(--line); margin-bottom: .25rem; }
+.bulk button { cursor: pointer; border: 0; padding: .2rem .25rem; background: transparent; color: var(--blue-deep); font: inherit; font-size: var(--tp-control-hint); font-weight: 700; }
+.bulk button:hover { text-decoration: underline; }
+.options button { min-height: 2.4rem; grid-template-columns: auto minmax(0, 1fr); }
+.options button[aria-selected="true"] { background: transparent; }
+.options button:hover, .options button:focus-visible { background: var(--hover); }
+.box { display: grid !important; width: 1.05rem; height: 1.05rem; place-items: center; border: 1.5px solid var(--tp-line-strong, var(--line)); border-radius: .22rem; background: var(--tp-surface, var(--panel)); color: #fff; }
+.box[data-on="true"] { border-color: var(--blue); background: var(--blue); }
+.box svg { color: #fff !important; }
+.trigger[data-invalid="true"] { border-color: var(--tp-danger); }

@@ -3,7 +3,8 @@
 import type { ReactNode } from "react";
 import { AppSidebar, type AppRoute } from "@/components/app/app-sidebar";
 import { FlashToast } from "@/components/ui/flash-toast";
-import { adminBreadcrumb, isAdminRoute } from "./admin-nav";
+import { TenantLink as Link } from "@/components/app/tenant-link";
+import { adminBreadcrumb, adminPageOf, isAdminRoute } from "./admin-nav";
 import type { SessionIdentity } from "@/lib/api";
 import styles from "./admin-shell.module.css";
 
@@ -34,6 +35,9 @@ type AdminShellProps = AppFrameProps & {
 
 /** Focused page: one heading, one line of purpose, and the page's own actions. Global navigation lives in the sidebar. */
 export function AdminShell({ session, active, eyebrow, title, description, actions, children }: AdminShellProps) {
+  // A tab of a merged administration page: the page's name is the heading, the tabs sit under it.
+  const tabbed = isAdminRoute(active) ? adminPageOf(active)?.page : undefined;
+  const tabs = tabbed?.tabs;
   return (
     <AppFrame session={session} active={active}>
       <header className={styles.pageHeader}>
@@ -43,10 +47,13 @@ export function AdminShell({ session, active, eyebrow, title, description, actio
           {isAdminRoute(active)
             ? <nav className={styles.breadcrumb} aria-label="Breadcrumb"><ol>{adminBreadcrumb(active).map((crumb) => <li key={crumb}>{crumb}</li>)}</ol></nav>
             : eyebrow ? <p>{eyebrow}</p> : null}
-          <h1>{title}</h1>
+          <h1>{tabs ? tabbed.label : title}</h1>
           {description ? <span>{description}</span> : null}
         </div>
         {actions ? <div className={styles.pageActions}>{actions}</div> : null}
+        {tabs ? <nav className={styles.pageTabs} aria-label={`${tabbed.label} sections`}>
+          {tabs.map((tab) => <Link key={tab.route} href={tab.href} aria-current={tab.route === active ? "page" : undefined}>{tab.label}</Link>)}
+        </nav> : null}
       </header>
       {children}
     </AppFrame>

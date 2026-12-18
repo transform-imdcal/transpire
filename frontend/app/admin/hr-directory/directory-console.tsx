@@ -236,7 +236,7 @@ export function DirectoryConsole() {
           </div>
         </div>
         {employees.length ? <div className={shared.tableWrap}><table className={register.table}>
-          <thead><tr><th>Employee</th><th>Organisation</th><th>Department</th><th>Reporting manager</th><th>Head of department</th><th>Status</th></tr></thead>
+          <thead><tr><th>Employee</th><th>Organisation</th><th>Department</th><th>Reporting manager</th><th>Functional head (HoD)</th><th>Status</th></tr></thead>
           <tbody>{employees.map((employee) => <tr key={employee.employee_id} data-inactive={employee.status !== "active"}>
             <td><strong>{employee.display_name}</strong><small className={styles.sub}>{employee.employee_id}{employee.email ? ` · ${employee.email}` : " · no email"}</small></td>
             <td><OrganisationTag name={employee.organisation} colour={colourOf.get(employee.source_id)} /></td>

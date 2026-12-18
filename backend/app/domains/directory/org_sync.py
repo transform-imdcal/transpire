@@ -258,7 +258,16 @@ async def apply_hr_profiles(session: AsyncSession, tenant_id: uuid.UUID) -> dict
         profiles += int(apply_record_to_member(catalog, record, membership, user))
     await session.flush()
     records_filled = await fill_missing_org_on_records(session, tenant_id)
-    return {**changes.as_dict(), "profiles_updated": profiles, "records_filled": records_filled}
+    # Department heads who left or moved are flagged for an admin.
+    from app.domains.configuration.department_heads import check_department_heads
+
+    heads_flagged = await check_department_heads(session, tenant_id)
+    return {
+        **changes.as_dict(),
+        "profiles_updated": profiles,
+        "records_filled": records_filled,
+        "department_heads_flagged": heads_flagged,
+    }
 
 
 async def fill_missing_org_on_records(

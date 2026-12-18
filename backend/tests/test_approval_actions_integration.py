@@ -305,9 +305,31 @@ async def test_conditions_corrections_added_approvers_and_reversal() -> None:
         assert (await act(oscar, oscar_h, k_id))["status"] == "submitted"
         assert (await act(fiona, fiona_h, k_id))["status"] == "approved"
 
-        # Reversal is only while in approval: an approved idea cannot be reversed.
-        approved_rows = (await detail(owner, k_id))["approval_stages"]
-        assert not any(s["is_reversible"] for s in approved_rows)
+        # A final approval stays reversible until the charter is submitted. Reversing it takes
+        # the not-yet-started project away and keeps the draft charter for re-approval.
+        approved = await detail(owner, k_id)
+        assert approved["project_id"] and approved["charter"]
+        charter_id = approved["charter"]["id"]
+        fiona_row = next(
+            s
+            for s in approved["approval_stages"]
+            if s["assignee_name"] == "Fiona Finance" and s["status"] == "approve"
+        )
+        assert fiona_row["is_reversible"] is True
+        undone = await owner.post(
+            f"{prefix}/ideas/{k_id}/approvals/{fiona_row['id']}/reverse",
+            json={"reason": "Fiona approved the wrong idea by mistake."},
+            headers=owner_h,
+        )
+        assert undone.status_code == 200, undone.text
+        assert undone.json()["status"] == "submitted"
+        assert undone.json()["project_id"] is None
+        assert ("oe", "Fiona Finance") in pending(undone.json())
+        assert ("oe", "Oscar Excellence") not in pending(undone.json())
+        reapproved = await act(fiona, fiona_h, k_id)
+        assert reapproved["status"] == "approved"
+        again = await detail(owner, k_id)
+        assert again["project_id"] and again["charter"]["id"] == charter_id
 
         # --- Project: Finance is on the route.
         project = {
@@ -354,3 +376,85 @@ async def test_conditions_corrections_added_approvers_and_reversal() -> None:
         await act(ashu, ashu_h, p_id)
         await act(oscar, oscar_h, p_id)
         assert (await act(fiona, fiona_h, p_id))["status"] == "approved"
+
+        # --- "All, in sequence": reversal keeps every approver and the order.
+        trio = await owner.post(
+            groups,
+            json={
+                "name": "Plant board",
+                "member_membership_ids": [
+                    members[email["Oscar"]],
+                    members[email["Fiona"]],
+                    members[email["Ashutosh"]],
+                ],
+            },
+            headers=owner_h,
+        )
+        assert trio.status_code == 201, trio.text
+        board = [
+            {
+                "key": "board",
+                "name": "Board",
+                "source": "group",
+                "group_id": trio.json()["id"],
+                "mode": "all_sequential",
+                "skip_if_same_as_previous": False,
+            }
+        ]
+        draft = await owner.post(
+            versions_url,
+            json={"stages": board, "flow": [{"type": "step", "key": "board"}]},
+            headers=owner_h,
+        )
+        assert draft.status_code == 201, draft.text
+        published = await owner.post(
+            f"{versions_url}/{draft.json()['id']}/publish", headers=owner_h
+        )
+        assert published.status_code == 204, published.text
+        people = {
+            "Oscar Excellence": (oscar, oscar_h),
+            "Fiona Finance": (fiona, fiona_h),
+            "Ashutosh Patel": (ashu, ashu_h),
+        }
+        s_id = await submit({**kaizen, "title": "Kaizen for the board"})
+
+        def board_rows(record: dict) -> list[dict]:
+            return [s for s in record["approval_stages"] if s["stage_key"] == "board"]
+
+        order = [
+            s["assignee_name"]
+            for s in sorted(board_rows(await detail(owner, s_id)), key=lambda s: s["id"])
+        ]
+        first = pending(await detail(owner, s_id))[0][1]
+        await act(*people[first], s_id)
+        second = pending(await detail(owner, s_id))[0][1]
+        third = next(name for name in people if name not in (first, second))
+        assert sorted(order) == sorted(people)
+
+        # Reversing the first approval asks the first approver again, the second waits.
+        state = await detail(owner, s_id)
+        first_row = next(s for s in board_rows(state) if s["status"] == "approve")
+        back = await owner.post(
+            f"{prefix}/ideas/{s_id}/approvals/{first_row['id']}/reverse",
+            json={"reason": "Approved before the site visit by mistake."},
+            headers=owner_h,
+        )
+        assert back.status_code == 200, back.text
+        assert pending(back.json()) == [("board", first)]
+        await act(*people[first], s_id)
+        assert pending(await detail(owner, s_id)) == [("board", second)]
+
+        # The second rejects (the third is closed); reversing it brings the third back too.
+        rejected = await act(*people[second], s_id, "reject", "Not convinced by the numbers.")
+        assert rejected["status"] == "rejected"
+        rej = next(s for s in board_rows(rejected) if s["status"] == "reject")
+        undone = await owner.post(
+            f"{prefix}/ideas/{s_id}/approvals/{rej['id']}/reverse",
+            json={"reason": "Rejected the wrong idea by mistake."},
+            headers=owner_h,
+        )
+        assert undone.status_code == 200, undone.text
+        assert pending(undone.json()) == [("board", second)]
+        assert (await act(*people[second], s_id))["status"] == "submitted"
+        assert pending(await detail(owner, s_id)) == [("board", third)]
+        assert (await act(*people[third], s_id))["status"] == "approved"

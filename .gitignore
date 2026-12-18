@@ -41,3 +41,5 @@ promo-video/*
 frontend/public/media/learn/*/video-*.mp4
 
 launch-video/*
+# User manual (WIP, kept local)
+user-manual/

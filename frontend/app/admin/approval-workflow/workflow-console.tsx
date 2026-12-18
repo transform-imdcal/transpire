@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DismissibleNotice } from "@/components/ui/dismissible-notice";
 import { StatusPill } from "@/components/ui/workspace";
 import { SelectField } from "@/components/ui/select-field";
+import { MultiSelectField } from "@/components/ui/multi-select-field";
 import { apiRequest } from "@/lib/api";
 import { useAdminSession } from "@/lib/use-admin-session";
 import { useTenantRouter as useRouter } from "@/lib/use-tenant-router";
@@ -357,7 +358,7 @@ export function WorkflowConsole() {
           </ZoomFrame>
           <aside className={styles.drawer} data-open={selectedIndex >= 0 || Boolean(selectedCondition && position)} aria-label="Selected item settings">
             {selectedIndex >= 0
-              ? placement ? <StepInspector key={stages[selectedIndex].uid} stage={stages[selectedIndex]} placement={placement} groups={groups} readOnly={false} onChange={updateStage} onMove={move} onToggleParallel={toggleParallel} onRemove={remove} onClose={closeDrawer} /> : null
+              ? placement ? <StepInspector key={stages[selectedIndex].uid} stage={stages[selectedIndex]} placement={placement} groups={groups} departments={valueOptions.department_id} readOnly={false} onChange={updateStage} onMove={move} onToggleParallel={toggleParallel} onRemove={remove} onClose={closeDrawer} /> : null
               : selectedCondition && position ? <ConditionInspector node={selectedCondition} options={valueOptions} readOnly={false} canMoveBack={position.item > 0} canMoveForward={position.item < position.items.length - 1} branchSteps={treeStepUids([selectedCondition]).length} onChange={updateConditionNode} onMove={move} onRemove={removeCondition} onClose={closeDrawer} />
               : null}
           </aside>
@@ -423,7 +424,7 @@ function TestPanel({ busy, preview, fresh, disabled, conditional, sample, onSamp
     {conditional ? <div className={styles.testIdea}>
       <div><span className={styles.settingLabel}>Sample idea type</span><div className={styles.segmented} role="radiogroup" aria-label="Sample idea type">{ideaTypeOptions.map((option) => <button key={option.value} type="button" role="radio" aria-checked={sample.idea_type === option.value} onClick={() => onSample({ ...sample, idea_type: option.value as SampleIdea["idea_type"] })}>{option.label}</button>)}</div></div>
       {sample.idea_type === "project" ? <div><SelectField id="sample-project-category" name="sample_project_category" label="Project category" value={sample.project_category} onChange={(value) => onSample({ ...sample, project_category: value })} options={[{ value: "", label: "Any" }, ...projectCategoryOptions]} /></div> : null}
-      <div><span className={styles.settingLabel}>SQDCP pillars</span><div className={styles.valueChips}>{pillarOptions.map((option) => { const on = sample.impacts.includes(option.value); return <button key={option.value} type="button" aria-pressed={on} onClick={() => onSample({ ...sample, impacts: on ? sample.impacts.filter((value) => value !== option.value) : [...sample.impacts, option.value] })}>{option.label}</button>; })}</div></div>
+      <div><MultiSelectField id="sample-pillars" label="SQDCP pillars" values={sample.impacts} options={pillarOptions} onChange={(impacts) => onSample({ ...sample, impacts })} placeholder="None" /></div>
     </div> : null}
     <div className={styles.testStatus} aria-live="polite">
       {busy ? "Working out the route" : disabled ? "Fix the highlighted steps to test." : preview && fresh ? <>Showing the route for <strong>{preview.employee_name}</strong> on each step.</> : preview ? <><span>The route changed since the last test.</span>{chosen ? <button type="button" className={styles.linkButton} onClick={() => onRun(chosen)}>Test again</button> : null}</> : chosen ? <><span>Ready to test <strong>{chosen.display_name}</strong>.</span><button type="button" className={styles.linkButton} onClick={() => onRun(chosen)}>Test again</button></> : "Pick an employee to see who approves each step."}

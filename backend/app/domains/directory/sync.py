@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.tenant_context import apply_tenant_to_transaction
 from app.domains.audit.controllers import record_audit_event
+from app.domains.configuration.department_heads import check_department_heads
 from app.domains.configuration.models import WorkflowVersion
 from app.domains.configuration.org import load_org_catalog
 from app.domains.directory.models import (
@@ -888,6 +889,8 @@ async def run_directory_sync(
             and record_.department_override.casefold() not in allowed
         ]
 
+        # Department heads who left or moved are flagged for an admin on Approvals.
+        heads_flagged = await check_department_heads(session, tenant_id)
         reroutes = await reroute_open_approvals(session, tenant_id, settings, now)
         unresolved = unresolved_references(records)
 
@@ -904,6 +907,7 @@ async def run_directory_sync(
                 "deactivated": len(deactivated),
                 "needs_review": len(review) + len(email_changes) + len(department_review),
                 "rerouted": len(reroutes),
+                "department_heads_flagged": heads_flagged,
                 "department_replaced": len(department_replaced),
                 "unresolved": len(unresolved),
                 "sites_added": len(org_changes.sites_added),

@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 
 from app.domains.configuration.controllers import (
@@ -19,6 +19,20 @@ from app.domains.configuration.controllers import (
     save_approver_group,
     update_item,
     update_workflow_version,
+)
+from app.domains.configuration.department_heads import (
+    DepartmentHeadError,
+    DepartmentHeadRuleCommand,
+    DepartmentHeadsOverview,
+    HeadSuggestion,
+    ImportResult,
+    acknowledge_department_head_rule,
+    delete_department_head_rule,
+    department_heads_overview,
+    export_department_heads,
+    import_department_heads,
+    save_department_head_rule,
+    suggest_department_heads,
 )
 from app.domains.configuration.schemas import (
     ApproverGroupCommand,
@@ -279,3 +293,101 @@ async def post_workflow_preview(
         raise HTTPException(
             status_code=404, detail="That employee ID is not in the HR directory."
         ) from error
+
+
+# --- Department heads ----------------------------------------------------------------------
+
+
+async def _heads_guard(call):  # type: ignore[no-untyped-def]
+    try:
+        return await call
+    except DepartmentHeadError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.get("/department-heads", response_model=DepartmentHeadsOverview)
+async def get_department_heads(
+    _: TenantAdminIdentity, tenant: TenantDependency, session: SessionDependency
+) -> DepartmentHeadsOverview:
+    return await department_heads_overview(tenant.tenant_id, session)
+
+
+@router.put("/department-heads", response_model=DepartmentHeadsOverview)
+async def put_department_head(
+    command: DepartmentHeadRuleCommand,
+    identity: TenantAdminIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> DepartmentHeadsOverview:
+    """Set the head of a department for a site, a country or the whole group."""
+    return await _heads_guard(
+        save_department_head_rule(tenant.tenant_id, identity.user.id, command, session)
+    )
+
+
+@router.delete("/department-heads/{rule_id}", response_model=DepartmentHeadsOverview)
+async def remove_department_head(
+    rule_id: uuid.UUID,
+    identity: TenantAdminIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> DepartmentHeadsOverview:
+    return await _heads_guard(
+        delete_department_head_rule(tenant.tenant_id, identity.user.id, rule_id, session)
+    )
+
+
+@router.post("/department-heads/{rule_id}/confirm", response_model=DepartmentHeadsOverview)
+async def confirm_department_head(
+    rule_id: uuid.UUID,
+    identity: TenantAdminIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> DepartmentHeadsOverview:
+    """Keep a flagged head: the HR change is intended (e.g. they sit in Group IT)."""
+    return await _heads_guard(
+        acknowledge_department_head_rule(tenant.tenant_id, identity.user.id, rule_id, session)
+    )
+
+
+@router.get("/department-heads/suggestions", response_model=list[HeadSuggestion])
+async def get_department_head_suggestions(
+    _: TenantAdminIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+    department_id: uuid.UUID,
+    scope: Annotated[str, Query(pattern="^(site|country|group)$")],
+    site_id: uuid.UUID | None = None,
+    country: Annotated[str | None, Query(max_length=80)] = None,
+) -> list[HeadSuggestion]:
+    return await _heads_guard(
+        suggest_department_heads(tenant.tenant_id, department_id, scope, site_id, country, session)
+    )
+
+
+@router.get("/department-heads/export")
+async def export_department_head_rules(
+    _: TenantAdminIdentity, tenant: TenantDependency, session: SessionDependency
+) -> Response:
+    content = await export_department_heads(tenant.tenant_id, session)
+    return Response(
+        content=content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="department-heads.csv"'},
+    )
+
+
+@router.post("/department-heads/import", response_model=ImportResult)
+async def import_department_head_rules(
+    request: Request,
+    identity: TenantAdminIdentity,
+    tenant: TenantDependency,
+    session: SessionDependency,
+) -> ImportResult:
+    """Upload the filled-in sheet as the raw request body."""
+    content = await request.body()
+    if len(content) > 1_000_000:
+        raise HTTPException(status_code=413, detail="The sheet is larger than 1 MB.")
+    return await _heads_guard(
+        import_department_heads(tenant.tenant_id, identity.user.id, content, session)
+    )
